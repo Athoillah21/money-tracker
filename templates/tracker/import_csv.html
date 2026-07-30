@@ -1,0 +1,101 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}Import CSV · Money Tracker{% endblock %}
+{% block heading %}Import from CSV{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div class="grid grid-dash">
+  <section class="card">
+    <div class="card-head"><h2>Upload a file</h2></div>
+    <div class="card-body">
+      <form method="post" enctype="multipart/form-data" class="form-grid" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="form-error-summary">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+          </div>
+        {% endif %}
+        {% include "tracker/_field.html" with field=form.csv_file %}
+        {% include "tracker/_field.html" with field=form.create_missing %}
+        {% include "tracker/_field.html" with field=form.skip_duplicates %}
+        <button type="submit" class="btn btn-primary">Import</button>
+      </form>
+
+      {% if result %}
+        <hr class="divider" style="margin:1.25rem 0">
+        {% if result.errors %}
+          {% comment %} Nothing was written: the import runs in one transaction, so a file
+             with any bad row leaves the database untouched. Fix and retry. {% endcomment %}
+          <div class="message error" style="margin-bottom:.75rem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+            <span>
+              <strong>Nothing was imported.</strong>
+              {{ result.errors|length }} row{{ result.errors|length|pluralize }}
+              had problems, and the whole file is applied or not at all — so your
+              data is unchanged. Fix these and upload again.
+            </span>
+          </div>
+          <div class="table-wrap">
+            <table class="data">
+              <thead><tr><th>Row</th><th>Problem</th></tr></thead>
+              <tbody>
+                {% for error in result.errors|slice:":40" %}
+                  <tr><td class="tabular">{{ error.row }}</td><td>{{ error.message }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if result.errors|length > 40 %}
+            <p class="small muted" style="margin-top:.5rem">
+              …and {{ result.errors|length|add:"-40" }} more.
+            </p>
+          {% endif %}
+        {% else %}
+          <div class="message success">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span>
+              Imported {{ result.created }} transaction{{ result.created|pluralize }}.
+              {% if result.skipped %}Skipped {{ result.skipped }} duplicate{{ result.skipped|pluralize }}.{% endif %}
+            </span>
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>File format</h2></div>
+    <div class="card-body">
+      <p class="small">The first row must be a header. Columns:</p>
+      <div class="table-wrap">
+        <table class="data">
+          <tbody>
+            <tr><td><code>date</code></td><td class="small">Required. <code>YYYY-MM-DD</code></td></tr>
+            <tr><td><code>kind</code></td><td class="small">Income or Expense. Also accepts Masuk / Keluar, Credit / Debit.</td></tr>
+            <tr><td><code>category</code></td><td class="small">Required. Matched by name, case-insensitive.</td></tr>
+            <tr><td><code>wallet</code></td><td class="small">Optional. Falls back to your first wallet.</td></tr>
+            <tr><td><code>amount</code></td><td class="small">Required. <code>1500000</code> or <code>1.500.000</code>.</td></tr>
+            <tr><td><code>note</code></td><td class="small">Optional.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="small" style="margin-top:1rem">Example:</p>
+      <pre class="small" style="overflow-x:auto;background:var(--surface-2);padding:.7rem;border-radius:var(--radius-sm);border:1px solid var(--line)"><code>date,kind,category,wallet,amount,note
+2026-07-01,Income,Salary,BCA,8500000,July payroll
+2026-07-02,Expense,Food,Cash,45000,Lunch
+2026-07-03,Expense,Transport,GoPay,25000,</code></pre>
+
+      <p class="small muted" style="margin-top:1rem">
+        Comma or semicolon separators both work, and a file exported from this
+        app re-imports cleanly. Leave <em>skip duplicates</em> ticked and
+        re-importing the same file will not double your records.
+      </p>
+      <a class="btn btn-ghost btn-sm" href="{% url 'export_csv' %}?range=all">
+        Export current data as a template
+      </a>
+    </div>
+  </section>
+</div>
+{% endblock %}

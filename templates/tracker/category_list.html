@@ -1,0 +1,73 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Categories · Money Tracker{% endblock %}
+{% block heading %}Categories{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'category_create' %}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span>New</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+
+<p class="muted small" style="max-width:62ch">
+  A category decides whether a transaction counts as income or expense. Rename
+  or recolour one at any time — existing transactions follow along.
+</p>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="swatch dot-income"></span> Income</h2>
+      <a class="btn btn-ghost btn-sm" href="{% url 'category_create' %}?kind=IN">Add</a>
+    </div>
+    {% if income_categories %}
+      <div class="list-rows">
+        {% for category in income_categories %}
+          {% include "tracker/_category_row.html" with category=category %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No income categories yet — try Salary, Bonus, or Side project.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'category_create' %}?kind=IN">Add one</a>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2><span class="swatch dot-expense"></span> Expense</h2>
+      <a class="btn btn-ghost btn-sm" href="{% url 'category_create' %}?kind=EX">Add</a>
+    </div>
+    {% if expense_categories %}
+      <div class="list-rows">
+        {% for category in expense_categories %}
+          {% include "tracker/_category_row.html" with category=category %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <p>No expense categories yet — try Food, Transport, or Rent.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'category_create' %}?kind=EX">Add one</a>
+      </div>
+    {% endif %}
+  </section>
+</div>
+
+<div style="height:1rem"></div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Bulk data</h2>
+  </div>
+  <div class="card-body row">
+    <a class="btn btn-ghost btn-sm" href="{% url 'import_csv' %}">Import from CSV</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'export_csv' %}?range=all">Export everything</a>
+  </div>
+</section>
+
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}{{ title }} · Money Tracker{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+
+{% if needs_setup %}
+  <div class="message warning" style="margin-bottom:1rem">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+    <span>
+      You need at least one category and one wallet before you can save a
+      transaction. <a href="{% url 'category_create' %}">Add a category</a> ·
+      <a href="{% url 'wallet_create' %}">Add a wallet</a>
+    </span>
+  </div>
+{% endif %}
+
+<div style="max-width:560px">
+  <section class="card">
+    <div class="card-body">
+      <form method="post" class="form-grid" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="form-error-summary">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+          </div>
+        {% endif %}
+
+        <div class="form-2col">
+          {% include "tracker/_field.html" with field=form.date %}
+          {% include "tracker/_field.html" with field=form.amount %}
+        </div>
+        {% include "tracker/_field.html" with field=form.category %}
+        {% include "tracker/_field.html" with field=form.wallet %}
+        {% include "tracker/_field.html" with field=form.note %}
+
+        <div class="row" style="margin-top:.25rem">
+          <button type="submit" class="btn btn-primary">
+            {% if instance %}Save changes{% else %}Add transaction{% endif %}
+          </button>
+          {% if not instance %}
+            {% comment %} Logging a stack of receipts is the common case, so offer a path
+               that keeps the form open on the same date. {% endcomment %}
+            <button type="submit" name="save_and_add" value="1" class="btn btn-subtle">
+              Save &amp; add another
+            </button>
+          {% endif %}
+          <span class="spacer"></span>
+          <a class="btn btn-ghost" href="{% url 'transaction_list' %}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  {% if instance %}
+    <div class="row" style="margin-top:.75rem">
+      <a class="btn btn-ghost btn-sm" href="{% url 'transaction_delete' instance.pk %}">
+        Delete this transaction
+      </a>
+    </div>
+  {% endif %}
+</div>
+
+{% endblock %}

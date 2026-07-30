@@ -1,0 +1,63 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}{{ title }} · Money Tracker{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:560px">
+  <section class="card">
+    <div class="card-body">
+      <form method="post" class="form-grid" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="form-error-summary">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+          </div>
+        {% endif %}
+
+        {% include "tracker/_field.html" with field=form.name %}
+        {% include "tracker/_field.html" with field=form.kind %}
+
+        {% comment %} The colour picker offers a fixed set of validated swatches rather
+           than a freeform hex field, so no choice can make two categories
+           indistinguishable to a colourblind reader. {% endcomment %}
+        <div class="form-row">
+          <span class="field-label">Colour</span>
+          <div class="swatch-picker">
+            {% for option in form.color_options %}
+              <span>
+                <input type="radio" name="{{ form.color_slot.name }}"
+                       value="{{ option.value }}" id="color-{{ option.value }}"
+                       {% if form.color_slot.value|stringformat:'s' == option.value %}checked{% endif %}>
+                <label class="swatch-option" for="color-{{ option.value }}"
+                       title="{{ option.name }}">
+                  <span class="chip" style="background:{{ option.hex }}"></span>
+                  {# The colour name is the accessible label; the chip is decoration. #}
+                  <span style="position:absolute;left:-9999px">{{ option.name }}</span>
+                </label>
+              </span>
+            {% endfor %}
+          </div>
+          {% if form.color_slot.errors %}
+            <ul class="errorlist">
+              {% for error in form.color_slot.errors %}<li>{{ error }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+
+        {% include "tracker/_field.html" with field=form.is_archived %}
+
+        <div class="row" style="margin-top:.25rem">
+          <button type="submit" class="btn btn-primary">
+            {% if instance %}Save changes{% else %}Create category{% endif %}
+          </button>
+          <span class="spacer"></span>
+          <a class="btn btn-ghost" href="{% url 'category_list' %}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

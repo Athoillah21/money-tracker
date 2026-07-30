@@ -1,0 +1,87 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Wallets · Money Tracker{% endblock %}
+{% block heading %}Wallets{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'wallet_create' %}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span>New</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+
+<p class="muted small" style="max-width:62ch">
+  Balances are calculated from your opening balance plus every income minus
+  every expense, so they always match the transaction list.
+</p>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Balances</h2></div>
+    {% if rows %}
+      <div class="list-rows">
+        {% for row in rows %}
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-title">{{ row.wallet.name }}</div>
+              <div class="list-row-meta">
+                {{ row.wallet.get_wallet_type_display }}
+                {% if row.wallet.opening_balance %}
+                  · opened at {{ row.wallet.opening_balance|money_plain }}
+                {% endif %}
+              </div>
+            </div>
+            <span class="amount {% if row.balance < 0 %}amount-out{% endif %}">
+              {{ row.balance|money_plain }}
+              <span class="amount-alt">{{ row.balance|idr }}</span>
+            </span>
+            <div class="list-actions">
+              <a class="btn btn-ghost btn-sm" href="{% url 'wallet_edit' row.wallet.pk %}">Edit</a>
+              <a class="btn btn-ghost btn-sm" href="{% url 'wallet_delete' row.wallet.pk %}">Remove</a>
+            </div>
+          </div>
+        {% endfor %}
+        <div class="list-row" style="background:var(--surface-2)">
+          <div class="list-row-main"><strong>Total</strong></div>
+          <strong class="amount {% if total < 0 %}amount-out{% endif %}">
+            {{ total|money }}
+            <span class="amount-alt">{{ total|idr }}</span>
+          </strong>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>
+        <h3>No wallets yet</h3>
+        <p>Add Cash, your bank account, or an e-wallet like GoPay or OVO.</p>
+        <a class="btn btn-primary btn-sm" href="{% url 'wallet_create' %}">Add a wallet</a>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if archived %}
+    <section class="card">
+      <div class="card-head"><h2>Archived</h2></div>
+      <div class="list-rows">
+        {% for wallet in archived %}
+          <div class="list-row">
+            <div class="list-row-main">
+              <div class="list-row-title">
+                {{ wallet.name }} <span class="badge badge-archived">Archived</span>
+              </div>
+              <div class="list-row-meta">Hidden from new transactions</div>
+            </div>
+            <div class="list-actions">
+              <a class="btn btn-ghost btn-sm" href="{% url 'wallet_edit' wallet.pk %}">Restore</a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+</div>
+
+{% endblock %}

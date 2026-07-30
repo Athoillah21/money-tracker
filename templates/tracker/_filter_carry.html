@@ -1,0 +1,8 @@
+{% comment %} The filters a range control must not throw away when it submits.
+   Kept in one place so the preset form and the custom-date form cannot drift
+   apart and start losing different parameters. {% endcomment %}
+{% if period %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
+{% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+{% if selected_category %}<input type="hidden" name="category" value="{{ selected_category }}">{% endif %}
+{% if selected_wallet %}<input type="hidden" name="wallet" value="{{ selected_wallet }}">{% endif %}
+{% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}

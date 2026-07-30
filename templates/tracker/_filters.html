@@ -1,0 +1,45 @@
+{% load money %}
+{% comment %} Range and grouping controls, in one row above the content.
+   Each control preserves the other parameters, so changing the grouping does
+   not reset the date range and vice versa.
+
+   The preset dropdown and the From/To boxes are two separate forms on purpose.
+   In one form the dropdown would submit the date boxes alongside it, and those
+   still hold the *previous* range -- so picking "Last 30 days" would be
+   overruled by the dates it was meant to replace, and the control would look
+   broken. Split, each form says exactly one thing: a preset, or a custom
+   range. {% endcomment %}
+<div class="filters">
+  <div class="filter-scroll">
+    <span class="filter-label nowrap">Group by</span>
+    <div class="filter-group" role="group" aria-label="Group totals by">
+      {% for value, label in periods %}
+        <a href="{% query_replace period=value %}"
+           {% if period == value %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <form method="get" class="row" style="gap:.5rem">
+    {% include "tracker/_filter_carry.html" %}
+    <label class="filter-label nowrap" for="range-select">Period</label>
+    <select name="range" id="range-select" data-autosubmit>
+      {% for value, label in range_presets %}
+        <option value="{{ value }}" {% if preset == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+      {% if preset == 'custom' %}<option value="custom" selected>Custom range</option>{% endif %}
+    </select>
+    {# The dropdown submits itself once JS is running; this is the fallback. #}
+    <noscript><button type="submit" class="btn btn-subtle btn-sm">Go</button></noscript>
+  </form>
+
+  <form method="get" class="row" style="gap:.5rem;flex:1;min-width:0">
+    {% include "tracker/_filter_carry.html" %}
+    <input type="hidden" name="range" value="custom">
+    <label class="filter-label nowrap" for="start-date">From</label>
+    <input type="date" id="start-date" name="start" value="{{ range_start|date:'Y-m-d' }}">
+    <label class="filter-label nowrap" for="end-date">To</label>
+    <input type="date" id="end-date" name="end" value="{{ range_end|date:'Y-m-d' }}">
+    <button type="submit" class="btn btn-subtle btn-sm">Apply</button>
+  </form>
+</div>

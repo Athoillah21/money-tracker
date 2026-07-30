@@ -1,0 +1,72 @@
+{% load money %}
+{% comment %} Grouped columns: income beside expense, one pair per bucket.
+
+   All geometry is computed in tracker/charts.py -- this template only places
+   the numbers it is handed. Marks are styled by class (not a fill attribute)
+   so the dark theme can supply its own validated steps. {% endcomment %}
+
+{% if chart.empty %}
+  <div class="empty-chart">
+    <div>
+      <p style="margin:0 0 .25rem"><strong>No activity in this period.</strong></p>
+      <p class="small" style="margin:0">Pick a wider date range, or add a transaction.</p>
+    </div>
+  </div>
+{% else %}
+  {% comment %} A legend is always present for two series, and each column is also
+     described by its tooltip, so identity never rests on colour alone. {% endcomment %}
+  <div class="legend" style="margin-bottom:.75rem">
+    <span class="legend-item"><span class="swatch swatch-lg dot-income"></span> Income</span>
+    <span class="legend-item"><span class="swatch swatch-lg dot-expense"></span> Expense</span>
+    <span class="spacer"></span>
+    <span class="small muted">Peak axis {{ chart.axis_max|money_compact }}</span>
+  </div>
+
+  <div class="chart-wrap">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}"
+         role="img" preserveAspectRatio="xMinYMid meet"
+         aria-label="{{ chart.period }} income and expense totals">
+
+      {# Recessive gridlines behind the marks, plus the value scale. #}
+      {% for tick in chart.ticks %}
+        <line class="chart-grid-line" x1="{{ chart.plot_left }}" y1="{{ tick.y }}"
+              x2="{{ chart.width }}" y2="{{ tick.y }}"></line>
+        <text class="chart-tick" x="{{ chart.plot_left|add:-8 }}" y="{{ tick.y }}"
+              text-anchor="end" dominant-baseline="middle">{{ tick.label }}</text>
+      {% endfor %}
+
+      {% comment %} The baseline is drawn stronger than the gridlines: bars are anchored
+         to it, so it is structure rather than reference. {% endcomment %}
+      <line class="chart-axis-line" x1="{{ chart.plot_left }}" y1="{{ chart.baseline_y }}"
+            x2="{{ chart.width }}" y2="{{ chart.baseline_y }}"></line>
+
+      {% for bar in chart.bars %}
+        {% comment %} One hover zone per bucket, wider than the bars themselves, so the
+           pointer does not have to find a thin column. {% endcomment %}
+        <rect class="chart-hover-zone" data-chart-hover tabindex="0"
+              x="{{ bar.hover_x }}" y="{{ chart.plot_top }}"
+              width="{{ bar.hover_width }}" height="{{ chart.plot_height }}"
+              data-label="{{ bar.label_long }}"
+              data-income="{{ bar.income_text }}"
+              data-expense="{{ bar.expense_text }}"
+              data-net="{{ bar.net_text }}"
+              role="img"
+              aria-label="{{ bar.label_long }}: income {{ bar.income_text }}, expense {{ bar.expense_text }}, net {{ bar.net_text }}"></rect>
+
+        {% comment %} Rounded top corners, square base -- the bar stays anchored to the
+           baseline instead of appearing to float above it. {% endcomment %}
+        {% if bar.income_bar.visible %}
+          <path class="chart-bar-income" d="{{ bar.income_bar.path }}"></path>
+        {% endif %}
+        {% if bar.expense_bar.visible %}
+          <path class="chart-bar-expense" d="{{ bar.expense_bar.path }}"></path>
+        {% endif %}
+
+        {% if bar.show_label %}
+          <text class="chart-label" x="{{ bar.label_x }}" y="{{ chart.label_y }}"
+                text-anchor="middle">{{ bar.label }}</text>
+        {% endif %}
+      {% endfor %}
+    </svg>
+  </div>
+{% endif %}

@@ -1,0 +1,39 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Remove wallet · Money Tracker{% endblock %}
+{% block heading %}{% if in_use_count %}Archive wallet{% else %}Delete wallet{% endif %}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:520px">
+  <section class="card">
+    <div class="card-body">
+      <h2 style="margin-bottom:.5rem">{{ wallet.name }}</h2>
+      <p class="muted small">Current balance {{ balance|money }}</p>
+
+      {% if in_use_count %}
+        <p class="small">
+          This wallet holds <strong>{{ in_use_count }}</strong>
+          transaction{{ in_use_count|pluralize }}, so deleting it would take
+          that history with it. Archiving hides it from new transactions and
+          keeps everything already recorded.
+        </p>
+        <form method="post" class="row" style="margin-top:1rem">
+          {% csrf_token %}
+          <button type="submit" name="action" value="archive" class="btn btn-primary">Archive it</button>
+          <a class="btn btn-ghost" href="{% url 'wallet_list' %}">Cancel</a>
+        </form>
+      {% else %}
+        <p class="small">No transactions use this wallet, so it can be removed cleanly.</p>
+        <form method="post" class="row" style="margin-top:1rem">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger">Delete</button>
+          <button type="submit" name="action" value="archive" class="btn btn-subtle">Archive instead</button>
+          <a class="btn btn-ghost" href="{% url 'wallet_list' %}">Cancel</a>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

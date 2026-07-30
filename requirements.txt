@@ -1,0 +1,5 @@
+Django==6.0.7
+whitenoise==6.12.0
+# Postgres driver, used only when DATABASE_URL is set. The [binary] extra
+# ships a prebuilt libpq, so no build toolchain is needed on the host.
+psycopg[binary]==3.3.4

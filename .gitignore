@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.py[cod]
+db.sqlite3
+db.sqlite3.bak
+db.sqlite3-journal
+db.sqlite3-wal
+db.sqlite3-shm
+# Collected static output is build output, but the directory itself ships:
+# WhiteNoise warns on every cold start if STATIC_ROOT does not exist.
+staticfiles/*
+!staticfiles/.gitkeep
+.env
+.idea/
+.vercel/
+# The dumpdata file from the SQLite -> Neon transfer: every transaction in
+# plaintext. It is meant to be deleted, not pushed.
+transfer.json
+

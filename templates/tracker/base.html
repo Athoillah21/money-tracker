@@ -1,0 +1,108 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  {% comment %} viewport-fit=cover lets the layout reach under the iPhone notch, which the
+     safe-area insets in app.css then pad back out. {% endcomment %}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1e2f68">
+  <title>{% block title %}Money Tracker{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128176;</text></svg>">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script>
+    // Applied before first paint so a dark-mode user never sees a white flash.
+    (function () {
+      try {
+        var saved = localStorage.getItem('theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) { /* private mode: fall back to the OS preference */ }
+    })();
+  </script>
+</head>
+{% comment %} The rate rides on the body rather than in a script block so no page has to
+   inline JavaScript to carry a number. app.js reads it to convert the amount
+   input as it is typed. {% endcomment %}
+<body data-fx-rate="{{ fx_rate_js }}">
+<a class="skip-link" href="#main">Skip to content</a>
+
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="{% url 'dashboard' %}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="17" height="17"><path d="M3 17V9m5 8V5m5 12v-6m5 6V7"/></svg>
+      </span>
+      <span>Money Tracker</span>
+    </a>
+
+    <nav class="nav" aria-label="Main">
+      {% include "tracker/_navlinks.html" %}
+    </nav>
+
+    <div class="sidebar-footer">
+      <button type="button" class="nav-link" data-theme-toggle style="background:none;border:0;width:100%;text-align:left;cursor:pointer;font:inherit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.4-6.4-.7.7M6.3 17.7l-.7.7m12.8 0-.7-.7M6.3 6.3l-.7-.7"/><circle cx="12" cy="12" r="4"/></svg>
+        <span data-theme-label>Theme</span>
+      </button>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="nav-link" style="background:none;border:0;width:100%;text-align:left;cursor:pointer;font:inherit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+          <span>Sign out</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <span class="mobile-brand" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M3 17V9m5 8V5m5 12v-6m5 6V7"/></svg>
+      </span>
+      <h1>{% block heading %}{% endblock %}</h1>
+      <div class="topbar-actions">
+        {% block topbar_actions %}{% endblock %}
+        <button type="button" class="btn btn-ghost btn-icon" data-theme-toggle
+                aria-label="Switch between light and dark theme" title="Switch theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.4-6.4-.7.7M6.3 17.7l-.7.7m12.8 0-.7-.7M6.3 6.3l-.7-.7"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      {% if messages %}
+        <div class="messages">
+          {% for message in messages %}
+            <div class="message {{ message.tags }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                {% if 'success' in message.tags %}<path d="M20 6 9 17l-5-5"/>
+                {% elif 'error' in message.tags %}<circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/>
+                {% else %}<circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/>{% endif %}
+              </svg>
+              <span>{{ message }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+{% block fab %}
+  <a href="{% url 'transaction_create' %}" class="btn btn-primary btn-fab" aria-label="Add transaction">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </a>
+{% endblock %}
+
+<nav class="tabbar" aria-label="Main">
+  {% include "tracker/_tablinks.html" %}
+</nav>
+
+<script src="{% static 'js/app.js' %}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

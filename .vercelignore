@@ -1,0 +1,14 @@
+# Kept out of the deployment bundle. The lambda has a size limit and a
+# read-only filesystem, so none of this could be used even if it were sent.
+.venv/
+__pycache__/
+*.py[cod]
+db.sqlite3
+db.sqlite3.bak
+db.sqlite3-journal
+db.sqlite3-wal
+db.sqlite3-shm
+.env
+.idea/
+archived-code/
+main.py

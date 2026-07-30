@@ -1,0 +1,196 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Dashboard · Money Tracker{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'transaction_create' %}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Add</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+
+{% if needs_setup %}
+  <div class="card" style="margin-bottom:1rem">
+    <div class="card-body">
+      <h2 style="margin-bottom:.4rem">Two quick things first</h2>
+      <p class="small muted">
+        A transaction needs a category (which sets whether it is income or
+        expense) and a wallet (where the money sits).
+      </p>
+      <div class="row">
+        <a class="btn btn-primary btn-sm" href="{% url 'category_create' %}">Add a category</a>
+        <a class="btn btn-ghost btn-sm" href="{% url 'wallet_create' %}">Add a wallet</a>
+        <a class="btn btn-ghost btn-sm" href="{% url 'import_csv' %}">Import a CSV</a>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+{% include "tracker/_filters.html" %}
+
+{% include "tracker/_fx_bar.html" %}
+
+<div style="height:1rem"></div>
+
+{% comment %} ---- KPI row. The net figure is the one number the page leads with, so it
+       gets hero treatment rather than being one bar in a chart. ---- {% endcomment %}
+<div class="kpi-row">
+  <div class="tile tile-hero">
+    <div class="tile-label">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="13" height="13"><path d="M12 2v20m5-16H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      Net this period
+    </div>
+    <div class="hero-value {% if kpis.net > 0 %}is-positive{% elif kpis.net < 0 %}is-negative{% endif %}">
+      {{ kpis.net|money }}
+    </div>
+    <div class="tile-alt tabular">≈ {{ kpis.net|idr }}</div>
+    <div class="tile-sub">
+      {% if kpis.net > 0 %}Surplus{% elif kpis.net < 0 %}Deficit{% else %}Breaking even{% endif %}
+      · {{ range_start|date:"j M Y" }} – {{ range_end|date:"j M Y" }}
+    </div>
+  </div>
+
+  <div class="tile">
+    <div class="tile-label"><span class="swatch dot-income"></span> Income</div>
+    <div class="tile-value tabular">{{ kpis.income|money }}</div>
+    <div class="tile-alt tabular">≈ {{ kpis.income|idr }}</div>
+    <div class="tile-sub">Money in</div>
+  </div>
+
+  <div class="tile">
+    <div class="tile-label"><span class="swatch dot-expense"></span> Expense</div>
+    <div class="tile-value tabular">{{ kpis.expense|money }}</div>
+    <div class="tile-alt tabular">≈ {{ kpis.expense|idr }}</div>
+    <div class="tile-sub">Money out</div>
+  </div>
+</div>
+
+<div style="height:1rem"></div>
+
+{# ---- Trend + breakdown ---- #}
+<div class="grid grid-dash">
+  <section class="card">
+    <div class="card-head">
+      <h2>{{ period_label }} income vs expense</h2>
+      <span class="badge">{{ kpis.count }} transaction{{ kpis.count|pluralize }}</span>
+    </div>
+    <div class="card-body">
+      {% include "tracker/_trend_chart.html" with chart=trend_chart %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Where the money went</h2>
+    </div>
+    <div class="card-body">
+      {% include "tracker/_donut.html" with chart=expense_chart aria_label="Where the money went" empty_text="No expenses in this period." %}
+    </div>
+  </section>
+</div>
+
+<div style="height:1rem"></div>
+
+<div class="grid grid-dash">
+  <div class="stack">
+    {# ---- Budgets ---- #}
+    {% if budgets %}
+      <section class="card">
+        <div class="card-head">
+          <h2>Budgets · {{ today|date:"F Y" }}</h2>
+          <a href="{% url 'budget_list' %}" class="btn btn-ghost btn-sm">Manage</a>
+        </div>
+        <div class="card-body stack" style="gap:.9rem">
+          {% for row in budgets %}
+            {% include "tracker/_meter.html" with row=row %}
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    {# ---- Recent activity ---- #}
+    <section class="card">
+      <div class="card-head">
+        <h2>Recent activity</h2>
+        <a href="{% url 'transaction_list' %}" class="btn btn-ghost btn-sm">See all</a>
+      </div>
+      {% if recent %}
+        <div class="list-rows">
+          {% for txn in recent %}
+            <a class="list-row" href="{% url 'transaction_edit' txn.pk %}" style="text-decoration:none;color:inherit">
+              <span class="swatch swatch-lg" style="background:{{ txn.category.color }}"></span>
+              <div class="list-row-main">
+                <div class="list-row-title">{{ txn.category.name }}</div>
+                <div class="list-row-meta">
+                  {{ txn.date|date:"j M" }} · {{ txn.wallet.name }}{% if txn.note %} · {{ txn.note|truncatechars:34 }}{% endif %}
+                </div>
+              </div>
+              <span class="amount {% if txn.is_income %}amount-in{% else %}amount-out{% endif %}">
+                {% if txn.is_income %}+{% else %}−{% endif %}{{ txn.amount|money_plain }}
+              </span>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/></svg>
+          <h3>Nothing recorded yet</h3>
+          <p>Add your first transaction and the charts above will fill in.</p>
+          <a href="{% url 'transaction_create' %}" class="btn btn-primary btn-sm">Add transaction</a>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="stack">
+    {# ---- Wallet balances ---- #}
+    <section class="card">
+      <div class="card-head">
+        <h2>Wallets</h2>
+        <a href="{% url 'wallet_list' %}" class="btn btn-ghost btn-sm">Manage</a>
+      </div>
+      {% if wallets %}
+        <div class="list-rows">
+          {% for row in wallets %}
+            <div class="list-row">
+              <div class="list-row-main">
+                <div class="list-row-title">{{ row.wallet.name }}</div>
+                <div class="list-row-meta">{{ row.wallet.get_wallet_type_display }}</div>
+              </div>
+              <span class="amount {% if row.balance < 0 %}amount-out{% endif %}">
+                {{ row.balance|money_plain }}
+                <span class="amount-alt">{{ row.balance|idr }}</span>
+              </span>
+            </div>
+          {% endfor %}
+          <div class="list-row" style="background:var(--surface-2)">
+            <div class="list-row-main"><strong>Total</strong></div>
+            <strong class="amount {% if wallet_total < 0 %}amount-out{% endif %}">
+              {{ wallet_total|money }}
+              <span class="amount-alt">{{ wallet_total|idr }}</span>
+            </strong>
+          </div>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <p>No wallets yet.</p>
+          <a href="{% url 'wallet_create' %}" class="btn btn-primary btn-sm">Add a wallet</a>
+        </div>
+      {% endif %}
+    </section>
+
+    {# ---- Income sources ---- #}
+    <section class="card">
+      <div class="card-head"><h2>Where the money came from</h2></div>
+      <div class="card-body">
+        {% include "tracker/_donut.html" with chart=income_chart aria_label="Where the money came from" empty_text="No income in this period." %}
+      </div>
+    </section>
+  </div>
+</div>
+
+{% endblock %}

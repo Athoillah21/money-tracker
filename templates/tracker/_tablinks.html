@@ -1,0 +1,23 @@
+{% comment %} Mobile bottom tab bar. Five destinations is the practical maximum before
+   labels start truncating on a narrow phone, so CSV import lives on the
+   categories page rather than getting its own tab. {% endcomment %}
+<a href="{% url 'dashboard' %}" {% if nav == 'dashboard' %}aria-current="page"{% endif %}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+  <span>Home</span>
+</a>
+<a href="{% url 'transaction_list' %}" {% if nav == 'transactions' %}aria-current="page"{% endif %}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  <span>Activity</span>
+</a>
+<a href="{% url 'budget_list' %}" {% if nav == 'budgets' %}aria-current="page"{% endif %}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+  <span>Budgets</span>
+</a>
+<a href="{% url 'wallet_list' %}" {% if nav == 'wallets' %}aria-current="page"{% endif %}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="17" cy="14.5" r="1.2"/></svg>
+  <span>Wallets</span>
+</a>
+<a href="{% url 'category_list' %}" {% if nav == 'categories' %}aria-current="page"{% endif %}>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+  <span>Setup</span>
+</a>

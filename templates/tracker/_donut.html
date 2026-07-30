@@ -1,0 +1,80 @@
+{% load money %}
+{% comment %} A proportional ring above a ranked legend.
+
+   The ring answers "what share" at a glance; the rows under it answer "how
+   much, exactly" and carry the names. Neither alone does both, which is why
+   this partial is one component rather than two.
+
+   Geometry comes from charts.donut() -- every number below is placed, never
+   computed. The rotation puts slice one at twelve o'clock, since a ring that
+   starts at three o'clock reads as though it began mid-way.
+
+   Accessibility: the SVG is role="img" with a one-line summary, which makes
+   its contents presentational -- so the arcs are deliberately NOT focusable.
+   The legend rows below carry the tab stops and the same tooltip data, which
+   is the better keyboard path anyway: eight named rows beat eight
+   indistinguishable arcs. Hovering either one lights up both. {% endcomment %}
+
+{% if chart.empty %}
+  <div class="empty-chart">
+    <p class="small" style="margin:0">{{ empty_text|default:"Nothing recorded in this period." }}</p>
+  </div>
+{% else %}
+  <div class="donut-wrap" data-donut>
+    <div class="donut-figure">
+      <svg class="donut-svg" viewBox="0 0 {{ chart.size }} {{ chart.size }}"
+           role="img" aria-label="{{ aria_label|default:'Breakdown by category' }}: {{ chart.total_text }} across {{ chart.count }} categor{{ chart.count|pluralize:"y,ies" }}.">
+        <g transform="rotate(-90 {{ chart.center }} {{ chart.center }})">
+          {% for slice in chart.slices %}
+            <circle class="donut-slice slot-{{ slice.color_slot }}"
+                    cx="{{ chart.center }}" cy="{{ chart.center }}" r="{{ chart.radius }}"
+                    stroke-width="{{ chart.thickness }}"
+                    {% if not chart.single %}stroke-dasharray="{{ slice.dash }} {{ slice.gap }}"
+                    stroke-dashoffset="{{ slice.offset }}"{% endif %}
+                    data-chart-hover data-slice-index="{{ slice.index }}"
+                    data-label="{{ slice.name }}"
+                    data-value="{{ slice.total_text }}"
+                    data-sub="{{ slice.total|idr }}"></circle>
+          {% endfor %}
+        </g>
+      </svg>
+      <div class="donut-center">
+        {% comment %} Compact, and with the symbol: the hole is ~90px wide, so the full
+           "A$ 8,432.00" would not fit, but a bare number in a page carrying two
+           currencies would not say which one it is. {% endcomment %}
+        <div class="donut-center-value">A$&nbsp;{{ chart.total_compact }}</div>
+        <div class="donut-center-alt">Rp&nbsp;{{ chart.total|idr_compact }}</div>
+        <div class="donut-center-label">Total</div>
+      </div>
+    </div>
+
+    <div class="ranked">
+      {% for slice in chart.slices %}
+        <div class="ranked-row" data-chart-hover tabindex="0"
+             data-slice-index="{{ slice.index }}"
+             data-label="{{ slice.name }}" data-value="{{ slice.total_text }}"
+             data-sub="{{ slice.total|idr }}"
+             aria-label="{{ slice.name }}: {{ slice.total_text }}, {{ slice.share_text }} of total">
+          <span class="ranked-dot dot-{{ slice.color_slot }}" aria-hidden="true"></span>
+          <div class="ranked-name">{{ slice.name }}</div>
+          <div class="ranked-value tabular">
+            {{ slice.total_text }}
+            <span class="ranked-share">· {{ slice.share_text }}</span>
+          </div>
+          <div class="ranked-track">
+            <div class="ranked-fill fill-{{ slice.color_slot }}" style="width:{{ slice.percent }}%"></div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:.85rem;padding-top:.7rem;border-top:1px solid var(--line)">
+    <span class="small muted">Total</span>
+    <span class="spacer"></span>
+    <div style="text-align:right">
+      <strong class="tabular">{{ chart.total_text }}</strong>
+      <div class="small muted tabular">{{ chart.total|idr }}</div>
+    </div>
+  </div>
+{% endif %}

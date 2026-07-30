@@ -1,0 +1,33 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}{{ title }} · Money Tracker{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:520px">
+  <section class="card">
+    <div class="card-body">
+      <form method="post" class="form-grid" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="form-error-summary">
+            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+          </div>
+        {% endif %}
+        {% include "tracker/_field.html" with field=form.name %}
+        {% include "tracker/_field.html" with field=form.wallet_type %}
+        {% include "tracker/_field.html" with field=form.opening_balance %}
+        {% include "tracker/_field.html" with field=form.is_archived %}
+        <div class="row" style="margin-top:.25rem">
+          <button type="submit" class="btn btn-primary">
+            {% if instance %}Save changes{% else %}Create wallet{% endif %}
+          </button>
+          <span class="spacer"></span>
+          <a class="btn btn-ghost" href="{% url 'wallet_list' %}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

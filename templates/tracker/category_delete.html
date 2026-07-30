@@ -1,0 +1,54 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Delete category · Money Tracker{% endblock %}
+{% block heading %}{% if in_use_count %}Archive category{% else %}Delete category{% endif %}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:520px">
+  <section class="card">
+    <div class="card-body">
+      <h2 style="margin-bottom:.5rem">
+        <span class="swatch swatch-lg" style="background:{{ category.color }}"></span>
+        {{ category.name }}
+      </h2>
+
+      {% if in_use_count %}
+        {% comment %} Deleting would take real history with it, so archiving is offered
+           instead: the category disappears from new-entry dropdowns while
+           past transactions keep their label and stay in every total. {% endcomment %}
+        <p class="small">
+          This category is used by <strong>{{ in_use_count }}</strong>
+          transaction{{ in_use_count|pluralize }} totalling
+          <strong>{{ total|money }}</strong>, so it cannot be deleted without
+          losing that history.
+        </p>
+        <p class="small muted">
+          Archiving hides it from new transactions. Everything already recorded
+          keeps this category and still counts in your totals and charts.
+        </p>
+        <form method="post" class="row" style="margin-top:1rem">
+          {% csrf_token %}
+          <button type="submit" name="action" value="archive" class="btn btn-primary">
+            Archive it
+          </button>
+          <a class="btn btn-ghost" href="{% url 'category_list' %}">Cancel</a>
+        </form>
+      {% else %}
+        <p class="small">
+          Nothing uses this category yet, so it can be removed cleanly.
+        </p>
+        <form method="post" class="row" style="margin-top:1rem">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-danger">Delete</button>
+          <button type="submit" name="action" value="archive" class="btn btn-subtle">
+            Archive instead
+          </button>
+          <a class="btn btn-ghost" href="{% url 'category_list' %}">Cancel</a>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,174 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Transactions · Money Tracker{% endblock %}
+{% block heading %}Transactions{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{% url 'transaction_create' %}" class="btn btn-primary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Add</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+
+{% include "tracker/_filters.html" %}
+
+<div style="height:.75rem"></div>
+
+{# Second filter row: the dimensions rather than the date range. #}
+<form method="get" class="filters">
+  <input type="hidden" name="range" value="{{ preset }}">
+  <input type="hidden" name="start" value="{{ range_start|date:'Y-m-d' }}">
+  <input type="hidden" name="end" value="{{ range_end|date:'Y-m-d' }}">
+  <input type="hidden" name="period" value="{{ period }}">
+
+  <label class="filter-label nowrap" for="kind-select">Type</label>
+  <select name="kind" id="kind-select" data-autosubmit>
+    <option value="">All</option>
+    {% for value, label in kinds %}
+      <option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+
+  <label class="filter-label nowrap" for="cat-select">Category</label>
+  <select name="category" id="cat-select" data-autosubmit>
+    <option value="">All</option>
+    {% for category in categories %}
+      <option value="{{ category.pk }}" {% if selected_category == category.pk|stringformat:'s' %}selected{% endif %}>
+        {{ category.name }}{% if category.is_archived %} (archived){% endif %}
+      </option>
+    {% endfor %}
+  </select>
+
+  <label class="filter-label nowrap" for="wallet-select">Wallet</label>
+  <select name="wallet" id="wallet-select" data-autosubmit>
+    <option value="">All</option>
+    {% for wallet in wallets %}
+      <option value="{{ wallet.pk }}" {% if selected_wallet == wallet.pk|stringformat:'s' %}selected{% endif %}>{{ wallet.name }}</option>
+    {% endfor %}
+  </select>
+
+  <input type="search" name="q" value="{{ search }}" placeholder="Search notes…"
+         aria-label="Search notes and categories">
+  <button type="submit" class="btn btn-subtle btn-sm">Search</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'export_csv' %}{% if export_query %}?{{ export_query }}{% endif %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+    <span>Export</span>
+  </a>
+</form>
+
+<div style="height:1rem"></div>
+
+{% comment %} Totals cover the whole filtered set, not just this page -- a per-page
+   subtotal would be a meaningless number. {% endcomment %}
+<div class="kpi-row" style="margin-bottom:1rem">
+  <div class="tile">
+    <div class="tile-label"><span class="swatch dot-income"></span> Income</div>
+    <div class="tile-value tabular">{{ totals.income|money }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label"><span class="swatch dot-expense"></span> Expense</div>
+    <div class="tile-value tabular">{{ totals.expense|money }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Net</div>
+    <div class="tile-value tabular {% if totals.net > 0 %}amount-in{% elif totals.net < 0 %}amount-out{% endif %}">
+      {{ totals.net|money }}
+    </div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Matching</div>
+    <div class="tile-value tabular">{{ page_obj.paginator.count }}</div>
+    <div class="tile-sub">transaction{{ page_obj.paginator.count|pluralize }}</div>
+  </div>
+</div>
+
+<section class="card">
+  {% if page_obj.object_list %}
+    {% comment %} Desktop: a full table. Phone: the same rows as a tap-friendly list --
+       a six-column table on a 390px screen is unreadable either way. {% endcomment %}
+    <div class="table-wrap txn-table">
+      <table class="data">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Category</th>
+            <th>Wallet</th>
+            <th>Note</th>
+            <th class="right">Amount</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for txn in page_obj %}
+            <tr>
+              <td class="nowrap tabular">{{ txn.date|date:"j M Y" }}</td>
+              <td>
+                <span class="cat-cell">
+                  <span class="swatch" style="background:{{ txn.category.color }}"></span>
+                  <span class="cat-name">{{ txn.category.name }}</span>
+                </span>
+              </td>
+              <td class="nowrap">{{ txn.wallet.name }}</td>
+              <td>{{ txn.note|default:"—" }}</td>
+              <td class="right amount {% if txn.is_income %}amount-in{% else %}amount-out{% endif %}">
+                {% if txn.is_income %}+{% else %}−{% endif %}{{ txn.amount|money_plain }}
+              </td>
+              <td class="right nowrap">
+                <a class="btn btn-ghost btn-sm" href="{% url 'transaction_edit' txn.pk %}">Edit</a>
+                <a class="btn btn-ghost btn-sm" href="{% url 'transaction_delete' txn.pk %}">Delete</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="txn-list">
+      {% for txn in page_obj %}
+        <a class="txn-item" href="{% url 'transaction_edit' txn.pk %}">
+          <span class="swatch swatch-lg" style="background:{{ txn.category.color }}"></span>
+          <span class="txn-main">
+            <span class="txn-title">{{ txn.category.name }}</span>
+            <span class="txn-meta">
+              {{ txn.date|date:"j M Y" }} · {{ txn.wallet.name }}{% if txn.note %} · {{ txn.note|truncatechars:24 }}{% endif %}
+            </span>
+          </span>
+          <span class="amount {% if txn.is_income %}amount-in{% else %}amount-out{% endif %}">
+            {% if txn.is_income %}+{% else %}−{% endif %}{{ txn.amount|money_plain }}
+          </span>
+        </a>
+      {% endfor %}
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+      <div class="pager">
+        {% if page_obj.has_previous %}
+          <a class="btn btn-ghost btn-sm" href="{% query_page page_obj.previous_page_number %}">Previous</a>
+        {% else %}
+          <button class="btn btn-ghost btn-sm" disabled>Previous</button>
+        {% endif %}
+        <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+          <a class="btn btn-ghost btn-sm" href="{% query_page page_obj.next_page_number %}">Next</a>
+        {% else %}
+          <button class="btn btn-ghost btn-sm" disabled>Next</button>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% else %}
+    <div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <h3>No transactions match</h3>
+      <p>Try a wider date range, or clear the filters above.</p>
+      <div class="row" style="justify-content:center">
+        <a class="btn btn-ghost btn-sm" href="{% url 'transaction_list' %}?range=all">Show all time</a>
+        <a class="btn btn-primary btn-sm" href="{% url 'transaction_create' %}">Add transaction</a>
+      </div>
+    </div>
+  {% endif %}
+</section>
+
+{% endblock %}

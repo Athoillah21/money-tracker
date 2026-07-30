@@ -1,0 +1,93 @@
+{% extends "tracker/base.html" %}
+{% load money %}
+
+{% block title %}Budgets · Money Tracker{% endblock %}
+{% block heading %}Budgets{% endblock %}
+
+{% block content %}
+
+{% comment %} Month stepper. Budgets are per calendar month, so the range presets used
+   elsewhere would not map onto them. {% endcomment %}
+<div class="filters">
+  <a class="btn btn-ghost btn-sm" href="?month={{ prev_month|date:'Y-m' }}" aria-label="Previous month">‹</a>
+  <strong style="min-width:9ch;text-align:center">{{ month|date:"F Y" }}</strong>
+  <a class="btn btn-ghost btn-sm" href="?month={{ next_month|date:'Y-m' }}" aria-label="Next month">›</a>
+  <span class="spacer"></span>
+  <a class="btn btn-subtle btn-sm" href="{% url 'budget_list' %}">This month</a>
+</div>
+
+<div style="height:1rem"></div>
+
+<div class="kpi-row" style="margin-bottom:1rem">
+  <div class="tile">
+    <div class="tile-label">Budgeted</div>
+    <div class="tile-value tabular">{{ budgeted|money }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Spent</div>
+    <div class="tile-value tabular">{{ spent|money }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Remaining</div>
+    <div class="tile-value tabular {% if remaining < 0 %}amount-out{% endif %}">{{ remaining|money }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Unbudgeted spend</div>
+    <div class="tile-value tabular">{{ unbudgeted|money }}</div>
+    <div class="tile-sub">In categories with no cap</div>
+  </div>
+</div>
+
+<div class="grid grid-dash">
+  <section class="card">
+    <div class="card-head"><h2>This month's caps</h2></div>
+    {% if statuses %}
+      <div class="card-body stack" style="gap:1.1rem">
+        {% for row in statuses %}
+          <div>
+            {% include "tracker/_meter.html" with row=row %}
+            <div class="row" style="margin-top:.35rem">
+              <a class="btn btn-ghost btn-sm" href="{% url 'budget_delete' row.budget.pk %}">Remove cap</a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <h3>No budgets for {{ month|date:"F Y" }}</h3>
+        <p>Set a monthly cap on an expense category and a progress meter appears
+           here and on your dashboard.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Set a cap</h2></div>
+    <div class="card-body">
+      {% if has_expense_categories %}
+        <form method="post" class="form-grid" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            <div class="form-error-summary">
+              {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+            </div>
+          {% endif %}
+          {% include "tracker/_field.html" with field=form.category %}
+          {% include "tracker/_field.html" with field=form.month %}
+          {% include "tracker/_field.html" with field=form.amount %}
+          <button type="submit" class="btn btn-primary">Save budget</button>
+        </form>
+      {% else %}
+        <p class="small muted">
+          You need at least one expense category before you can set a budget.
+        </p>
+        <a class="btn btn-primary btn-sm" href="{% url 'category_create' %}?kind=EX">
+          Add an expense category
+        </a>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+{% endblock %}

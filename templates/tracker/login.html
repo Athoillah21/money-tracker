@@ -1,0 +1,67 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in · Money Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128176;</text></svg>">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M3 17V9m5 8V5m5 12v-6m5 6V7"/></svg>
+      </span>
+      <div>
+        <h1>Money Tracker</h1>
+        <p class="muted small" style="margin:0">Sign in to see your income and expenses.</p>
+      </div>
+    </div>
+
+    {% if form.errors %}
+      <div class="form-error-summary" style="margin-bottom:1rem">
+        That username and password did not match. Please try again.
+      </div>
+    {% endif %}
+
+    <form method="post" class="form-grid">
+      {% csrf_token %}
+      <div class="form-row">
+        <label for="{{ form.username.id_for_label }}">Username</label>
+        {% comment %} autocapitalize off matters on phones: iOS otherwise capitalises the
+           first letter of the username and the login silently fails. {% endcomment %}
+        <input type="text" name="username" id="{{ form.username.id_for_label }}"
+               class="input" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" required autofocus>
+      </div>
+      <div class="form-row">
+        <label for="{{ form.password.id_for_label }}">Password</label>
+        <input type="password" name="password" id="{{ form.password.id_for_label }}"
+               class="input" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    </form>
+
+    <p class="help center" style="margin:1rem 0 0">
+      No account yet? Create one with
+      <code>python manage.py createsuperuser</code>
+    </p>
+  </div>
+</div>
+<script src="{% static 'js/app.js' %}" defer></script>
+</body>
+</html>

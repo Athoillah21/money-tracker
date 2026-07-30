@@ -1,0 +1,22 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}{{ title }} · Money Tracker{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:460px">
+  <section class="card">
+    <div class="card-body">
+      <h2 style="margin-bottom:.4rem">{{ object_label }}</h2>
+      {% if detail %}<p class="muted small">{{ detail }}</p>{% endif %}
+      <p class="small">This cannot be undone.</p>
+      <form method="post" class="row" style="margin-top:1rem">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Delete</button>
+        <a class="btn btn-ghost" href="{% url cancel_url %}">Cancel</a>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

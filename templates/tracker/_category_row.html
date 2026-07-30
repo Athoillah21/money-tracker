@@ -1,0 +1,19 @@
+{% load money %}
+<div class="list-row">
+  <span class="swatch swatch-lg" style="background:{{ category.color }}"></span>
+  <div class="list-row-main">
+    <div class="list-row-title">
+      {{ category.name }}
+      {% if category.is_archived %}<span class="badge badge-archived">Archived</span>{% endif %}
+    </div>
+    <div class="list-row-meta">
+      {% if category.used %}{{ category.used|money }} total{% else %}Not used yet{% endif %}
+    </div>
+  </div>
+  <div class="list-actions">
+    <a class="btn btn-ghost btn-sm" href="{% url 'category_edit' category.pk %}">Edit</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'category_delete' category.pk %}">
+      {% if category.used %}Archive{% else %}Delete{% endif %}
+    </a>
+  </div>
+</div>

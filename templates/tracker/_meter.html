@@ -1,0 +1,37 @@
+{% load money %}
+{% comment %} A single ratio against a limit: a meter, not a two-slice pie.
+
+   The status colour is always paired with an icon and a worded label, so the
+   state is never carried by colour alone. {% endcomment %}
+<div class="meter">
+  <div class="meter-head">
+    <span class="swatch" style="background:{{ row.category.color }}"></span>
+    <span class="meter-name">{{ row.category.name }}</span>
+    <span class="meter-figures">{{ row.spent|money_plain }} / {{ row.limit|money_plain }}</span>
+  </div>
+  <div class="meter-track" role="meter" aria-valuemin="0" aria-valuemax="100"
+       aria-valuenow="{{ row.bar_percent|floatformat:0 }}"
+       aria-label="{{ row.category.name }} budget used">
+    {% comment %} The fill stops at 100% so an overspend cannot draw outside the track;
+       the label below reports the true figure. {% endcomment %}
+    <div class="meter-fill is-{{ row.state }}" style="width:{{ row.bar_percent|floatformat:1 }}%"></div>
+  </div>
+  <div class="meter-foot">
+    <span class="status is-{{ row.state }}">
+      {% if row.state == 'over' %}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 9v4m0 4h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        Over by {{ row.over_by|money_plain }}
+      {% elif row.state == 'warning' %}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+        {{ row.percent|floatformat:0 }}% used
+      {% else %}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        {{ row.percent|floatformat:0 }}% used
+      {% endif %}
+    </span>
+    <span class="spacer"></span>
+    <span class="small muted">
+      {% if row.remaining >= 0 %}{{ row.remaining|money_plain }} left{% else %}budget exceeded{% endif %}
+    </span>
+  </div>
+</div>
