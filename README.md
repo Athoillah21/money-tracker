@@ -8,6 +8,9 @@ shown beside the figures that matter.
 - **Two currencies, one source of truth** — amounts are entered and stored in
   AUD; every `Rp` figure is converted at the current rate, never stored. The
   rate is fetched from a public API, cached, and can be pinned by hand.
+- **Scan a receipt** — photograph it and the form fills itself in: total, date,
+  and the best-fitting category from your own list. Reads Australian and
+  Indonesian receipts, converting rupiah to dollars before it fills anything in.
 - **Categories you control** — add, rename, recolour, archive. A category decides
   whether a transaction counts as income or expense.
 - **Totals grouped per day, week, or month**, over any date range.
@@ -85,6 +88,42 @@ you a rate the market did not — and **Use live rate** goes back to fetching.
 > result on every machine and every replay. It is reversible, but rounding to
 > cents is lossy, so **back up `db.sqlite3` before migrating**. Override the
 > rate with `DJANGO_FX_MIGRATION_RATE` if you run it fresh.
+
+## Scanning receipts
+
+Set an API key from [console.anthropic.com](https://console.anthropic.com/) and
+a **Scan a receipt** button appears on the New Transaction page:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Without a key the button is simply not rendered and nothing else changes — the
+app still runs with no environment at all.
+
+Tapping it opens the camera. The photo is downscaled in the browser, read by
+Claude Opus 5, and the answer fills in the amount, date, category and note for
+you to check before saving. Roughly **3 cents per scan**.
+
+Three things worth knowing about how it behaves:
+
+- **It never saves anything.** The scan fills the form; you still press *Add
+  transaction*. So a scanned entry goes through exactly the same validation as
+  a typed one, and a misread total is something you correct before it lands
+  rather than after.
+- **It only fills blank fields.** Scan again after correcting the amount and
+  your correction survives.
+- **Photos are not stored.** The image is held in memory for the length of one
+  request and dropped — nothing on disk, nothing in the database.
+
+It reads the currency off the receipt rather than assuming. A rupiah receipt is
+converted at your current rate and the page shows both figures, so you can see
+the conversion rather than trust it. A receipt in some third currency is
+refused outright rather than guessed at.
+
+Categories come from your own list, sent with each scan — rename a category or
+add one and the next scan uses it, with no code change. If nothing fits, the
+category is left blank rather than forced.
 
 ## Using it from your phone
 
@@ -218,6 +257,7 @@ Project → Settings → Environment Variables:
 | `DATABASE_URL` | the pooled Neon string from step 1 |
 | `DJANGO_SECRET_KEY` | `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `DJANGO_TIME_ZONE` | `Asia/Jakarta` |
+| `ANTHROPIC_API_KEY` | optional — enables receipt scanning |
 
 That is the whole required set. `DJANGO_DEBUG`, `DJANGO_HTTPS`,
 `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` all default correctly
@@ -340,10 +380,11 @@ guessing which half of the file landed.
 python manage.py test
 ```
 
-207 tests, covering day/week/month bucketing (including week/month boundaries,
+239 tests, covering day/week/month bucketing (including week/month boundaries,
 zero-filled gaps, and the range control that feeds it), rupiah parsing and
 formatting round-trips, budget thresholds, wallet balances, the CSV round trip,
-`DATABASE_URL` parsing, and that every view requires a login.
+`DATABASE_URL` parsing, receipt reading and its currency conversion, and that
+every view requires a login.
 
 The suite runs against whatever `DATABASE_URL` points at, so to check the app
 against Neon rather than SQLite, set it and run the same command. Django creates
@@ -361,6 +402,7 @@ tracker/
   charts.py     SVG geometry, computed in Python
   money.py      AUD and rupiah formatting and parsing
   rates.py      fetching, caching, and applying the AUD -> IDR rate
+  receipts.py   reading a receipt photo with Claude
   context.py    puts the current rate into every template
   forms.py      forms, incl. the dollar-aware amount field
   views.py      pages, CSV export/import, rate controls
@@ -396,7 +438,14 @@ A few decisions worth knowing before you change things:
   every total depend on when each row happened to be entered.
 - **A page render never depends on the network.** `rates.py` swallows every
   fetch failure and falls back to the last stored rate; nothing above
-  `fetch_remote()` raises.
+  `fetch_remote()` raises. `receipts.py` follows the same rule — every failure
+  becomes a message, never an exception in a view.
+- **Scanning fills the form; it never writes.** The scan endpoint returns JSON
+  and nothing else, so `TransactionForm` stays the only path money takes into
+  the database, with one set of validation to keep correct.
+- **A receipt in an unrecognised currency is refused, not converted.** Read as
+  dollars, a Rp 150.000 receipt would become an A$150,000 transaction with
+  nothing on screen to reveal it — the same class of bug `parse_aud` guards.
 - **Chart colours are chosen for colourblind separation**, and the category
   colour picker offers a fixed set of swatches rather than a freeform hex field
   so no choice can make two series indistinguishable. The dark theme has its own

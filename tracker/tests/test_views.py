@@ -34,7 +34,7 @@ class LoginRequiredTests(TestCase):
     def test_post_only_views_redirect_anonymous_users_too(self):
         # These take POST, so the GET loop above would report 405 and hide
         # whether they are actually behind the login.
-        for name in ('rate_refresh', 'rate_override'):
+        for name in ('rate_refresh', 'rate_override', 'receipt_scan'):
             with self.subTest(view=name):
                 response = self.client.post(reverse(name))
                 self.assertEqual(response.status_code, 302)

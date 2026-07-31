@@ -8,14 +8,15 @@ unauthenticated by accident.
 import csv
 import io
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction as db_transaction
 from django.db.models import ProtectedError, Q, Sum
 from django.db.models.functions import Lower
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -23,11 +24,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
-from . import analytics, charts, rates
+from . import analytics, charts, rates, receipts
 from .analytics import DAY, MONTH, PERIODS, WEEK
 from .forms import (
-    BudgetForm, CategoryForm, CsvImportForm, RateOverrideForm, TransactionForm,
-    WalletForm,
+    MAX_AMOUNT, BudgetForm, CategoryForm, CsvImportForm, RateOverrideForm,
+    TransactionForm, WalletForm,
 )
 from .models import Budget, Category, Kind, Transaction, Wallet, WalletType
 from .money import format_aud, format_rupiah, parse_aud
@@ -179,6 +180,7 @@ def transaction_list(request):
         'wallets': Wallet.objects.all().order_by(Lower('name')),
         'kinds': Kind.choices,
         'export_query': request.GET.urlencode(),
+        'scan_enabled': settings.RECEIPT_SCAN_ENABLED,
     }
     return render(request, 'tracker/transaction_list.html', context)
 
@@ -219,6 +221,9 @@ def _transaction_form_view(request, instance=None):
         'needs_setup': not (
             Category.objects.active().exists() and Wallet.objects.active().exists()
         ),
+        # Only offered on new entries: scanning fills a blank form, and on an
+        # edit it would be a way to quietly overwrite a recorded amount.
+        'scan_enabled': settings.RECEIPT_SCAN_ENABLED and instance is None,
     })
 
 
@@ -244,6 +249,125 @@ def transaction_delete(request, pk):
         'detail': f'{txn.date:%d %b %Y} · {txn.wallet.name}',
         'cancel_url': 'transaction_list',
         'title': 'Delete transaction',
+    })
+
+
+# ----------------------------------------------------------- receipt scanning
+
+# What the API itself accepts. The browser always sends JPEG, because that is
+# what the client-side resize produces; the rest are here so a hand-picked file
+# from the gallery still works.
+SCAN_MEDIA_TYPES = ('image/jpeg', 'image/png', 'image/gif', 'image/webp')
+
+
+def _scan_error(message, status=400):
+    return JsonResponse({'ok': False, 'error': message}, status=status)
+
+
+def _scanned_amount(reading):
+    """Turn a reading's total and currency into a storable AUD Decimal.
+
+    Returns ``(amount, original_text, error)``. ``original_text`` is set only
+    when a conversion happened, so the page can show the rupiah figure the
+    receipt actually printed beside the dollars being stored -- a conversion
+    the reader cannot see is a conversion they cannot check.
+    """
+    raw = (reading.total or '').strip()
+    if not raw:
+        return None, '', 'Could not find a total on that receipt. Enter it by hand.'
+
+    try:
+        printed = Decimal(raw)
+    except InvalidOperation:
+        return None, '', 'Could not read the total as a number. Enter it by hand.'
+
+    if printed <= 0:
+        return None, '', 'That total did not read as a positive amount.'
+
+    if reading.currency == 'AUD':
+        amount, original = printed.quantize(Decimal('0.01')), ''
+    elif reading.currency == 'IDR':
+        amount = rates.from_idr(printed)
+        if amount is None:
+            return None, '', 'No exchange rate available to convert that receipt.'
+        original = format_rupiah(printed)
+    else:
+        # Refusing beats guessing: read as dollars, a Rp 150.000 receipt would
+        # become an A$150,000 transaction, and nothing on screen would say so.
+        return None, '', (
+            'That receipt is not in dollars or rupiah, so the amount cannot be '
+            'converted. Enter it by hand.'
+        )
+
+    if amount < Decimal('0.01') or amount >= MAX_AMOUNT:
+        return None, '', 'That total is outside the range this app can store.'
+
+    return amount, original, ''
+
+
+@require_POST
+def receipt_scan(request):
+    """Read an uploaded receipt photo and return the fields as JSON.
+
+    Deliberately does not save anything. The reply is used to fill the ordinary
+    transaction form, so every scanned entry still goes through TransactionForm
+    and the same POST path as a typed one -- there stays exactly one way for
+    money to reach the database.
+
+    The photo is held in memory for the length of this request and then
+    dropped. Nothing is written to disk: a receipt is a record of where someone
+    was, and the deployment target has a read-only filesystem anyway.
+    """
+    if not settings.RECEIPT_SCAN_ENABLED:
+        return _scan_error('Receipt scanning is not switched on.', status=503)
+
+    upload = request.FILES.get('image')
+    if upload is None:
+        return _scan_error('No photo was uploaded.')
+    if upload.size == 0:
+        return _scan_error('That photo is empty.')
+    if upload.size > settings.RECEIPT_MAX_UPLOAD_BYTES:
+        return _scan_error('That photo is too large. Try again from the camera.')
+
+    media_type = (upload.content_type or '').split(';')[0].strip().lower()
+    if media_type not in SCAN_MEDIA_TYPES:
+        return _scan_error('That file is not an image Claude can read.')
+
+    result = receipts.read_receipt(upload.read(), media_type=media_type)
+    if not result.ok:
+        # An upstream problem, not something the caller sent wrong.
+        return _scan_error(result.error, status=502)
+
+    reading = result.reading
+    amount, original, error = _scanned_amount(reading)
+    if error:
+        return _scan_error(error, status=422)
+
+    # An unrecognised name means Claude picked something not on the list, so
+    # leave the field blank rather than guess at what it meant.
+    category = None
+    if reading.category:
+        category = (
+            Category.objects.active().expenses()
+            .filter(name__iexact=reading.category.strip()).first()
+        )
+
+    scanned_date = _parse_date(reading.date)
+    if scanned_date and scanned_date > timezone.localdate():
+        # A future date is a misread year far more often than a real one, and
+        # today is the safer default for something bought today.
+        scanned_date = None
+
+    return JsonResponse({
+        'ok': True,
+        'amount': format_aud(amount, with_symbol=False),
+        'amount_text': format_aud(amount),
+        'date': scanned_date.isoformat() if scanned_date else '',
+        'category_id': category.pk if category else None,
+        'note': (reading.note or '').strip()[:200],
+        'merchant': (reading.merchant or '').strip()[:120],
+        'confident': reading.confidence == 'high',
+        'original': original,
     })
 
 

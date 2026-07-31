@@ -1,0 +1,51 @@
+{% comment %} Camera entry point for the transaction form.
+
+   The whole block starts hidden and app.js unhides it, so a browser with no
+   JavaScript never offers a button that cannot work -- the form below still
+   takes a typed entry exactly as before.
+
+   Nothing here posts to the form. The scan endpoint returns JSON and the
+   script fills the fields in place, which keeps the ordinary form POST as the
+   only path that writes a transaction. {% endcomment %}
+<section class="card scan-card" data-receipt-scan hidden>
+  <div class="card-body">
+    <input type="file" accept="image/*" capture="environment"
+           data-scan-input hidden aria-hidden="true" tabindex="-1">
+
+    <div class="scan-head">
+      <button type="button" class="btn btn-subtle" data-scan-button>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9V7a2 2 0 0 1 2-2h2M17 5h2a2 2 0 0 1 2 2v2M21 15v2a2 2 0 0 1-2 2h-2M7 19H5a2 2 0 0 1-2-2v-2"/>
+          <circle cx="12" cy="12" r="3.2"/>
+        </svg>
+        <span data-scan-label>Scan a receipt</span>
+      </button>
+      <span class="small muted" data-scan-hint>
+        Photograph the receipt and the fields below fill themselves in.
+      </span>
+    </div>
+
+    <div class="message error scan-message" data-scan-error hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/>
+      </svg>
+      <span data-scan-error-text></span>
+    </div>
+
+    <div class="scan-result" data-scan-result hidden>
+      {# The photo stays in the browser -- this is a blob URL, never uploaded #}
+      {# anywhere but the one scan request, and never stored server-side. #}
+      <img class="scan-thumb" alt="The receipt you just scanned" data-scan-thumb>
+      <div class="scan-detail">
+        <div class="scan-merchant" data-scan-merchant></div>
+        <div class="scan-amount tabular" data-scan-amount></div>
+        <div class="small muted" data-scan-original hidden></div>
+        <div class="badge scan-warning" data-scan-unsure hidden>
+          Hard to read &mdash; check the total
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

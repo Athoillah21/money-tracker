@@ -251,3 +251,27 @@ def to_idr(amount):
         except (InvalidOperation, TypeError, ValueError):
             return None
     return (amount * rate_value()).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+
+
+def from_idr(amount):
+    """Convert a rupiah amount to AUD. ``None`` in, ``None`` out.
+
+    The inverse of ``to_idr``, and the only place a rupiah figure becomes a
+    storable one: a receipt printed in rupiah has to be restated before it can
+    join a ledger kept in dollars.
+
+    Rounded to cents rather than whole units, because that is the precision
+    ``Transaction.amount`` actually holds. Decimal throughout for the same
+    reason as above -- this feeds straight into a stored amount.
+    """
+    if amount is None:
+        return None
+    if not isinstance(amount, Decimal):
+        try:
+            amount = Decimal(str(amount))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+    rate = rate_value()
+    if not rate:
+        return None
+    return (amount / rate).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)

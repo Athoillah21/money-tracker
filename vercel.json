@@ -5,7 +5,8 @@
       "src": "api/index.py",
       "use": "@vercel/python",
       "config": {
-        "maxLambdaSize": "15mb",
+        "maxLambdaSize": "50mb",
+        "maxDuration": 60,
         "includeFiles": [
           "config/**",
           "tracker/**",

@@ -5,6 +5,15 @@
 {% block heading %}Transactions{% endblock %}
 
 {% block topbar_actions %}
+  {% if scan_enabled %}
+    {% comment %} Lands on the form with the scan button focused. It cannot open
+       the camera from here -- browsers only allow that from a tap on the input
+       itself -- so this saves a hunt, not a tap. {% endcomment %}
+    <a href="{% url 'transaction_create' %}#scan" class="btn btn-subtle btn-sm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V7a2 2 0 0 1 2-2h2M17 5h2a2 2 0 0 1 2 2v2M21 15v2a2 2 0 0 1-2 2h-2M7 19H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span>Scan</span>
+    </a>
+  {% endif %}
   <a href="{% url 'transaction_create' %}" class="btn btn-primary btn-sm">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     <span>Add</span>
