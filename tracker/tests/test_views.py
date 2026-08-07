@@ -24,7 +24,7 @@ class LoginRequiredTests(TestCase):
         for name in (
             'dashboard', 'transaction_list', 'transaction_create',
             'category_list', 'category_create', 'wallet_list', 'wallet_create',
-            'budget_list', 'export_csv', 'import_csv',
+            'transfer_create', 'budget_list', 'export_csv', 'import_csv',
         ):
             with self.subTest(view=name):
                 response = self.client.get(reverse(name))

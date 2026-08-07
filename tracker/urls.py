@@ -19,6 +19,17 @@ urlpatterns = [
 
     path('wallets/', views.wallet_list, name='wallet_list'),
     path('wallets/new/', views.wallet_create, name='wallet_create'),
+    # Before the <int:pk> wallet routes only for readability -- "transfers"
+    # cannot match an int converter, so the order is not load-bearing.
+    path('wallets/transfers/new/', views.transfer_create, name='transfer_create'),
+    path(
+        'wallets/transfers/<int:pk>/edit/',
+        views.transfer_edit, name='transfer_edit',
+    ),
+    path(
+        'wallets/transfers/<int:pk>/delete/',
+        views.transfer_delete, name='transfer_delete',
+    ),
     path('wallets/<int:pk>/edit/', views.wallet_edit, name='wallet_edit'),
     path('wallets/<int:pk>/delete/', views.wallet_delete, name='wallet_delete'),
 

@@ -20,7 +20,9 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from tracker.models import Budget, Category, Kind, Transaction, Wallet
+from tracker.models import (
+    Budget, Category, Kind, Transaction, Transfer, Wallet,
+)
 
 TEMPLATE_DIR = Path(settings.BASE_DIR) / 'templates'
 COMMENT_RE = re.compile(r'\{#(.*?)#\}', re.DOTALL)
@@ -86,6 +88,15 @@ class RenderedOutputTests(TestCase):
         )
         cls.category = expense
         cls.wallet = wallet
+        # A second wallet, so the transfer form has two choices and the pie has
+        # something to divide.
+        cls.other_wallet = Wallet.objects.create(
+            name='BCA', opening_balance=Decimal('250000'),
+        )
+        cls.transfer = Transfer.objects.create(
+            date=date.today(), from_wallet=wallet, to_wallet=cls.other_wallet,
+            amount=Decimal('20000'), note='Top up',
+        )
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -106,6 +117,9 @@ class RenderedOutputTests(TestCase):
         yield reverse('wallet_create')
         yield reverse('wallet_edit', args=[self.wallet.pk])
         yield reverse('wallet_delete', args=[self.wallet.pk])
+        yield reverse('transfer_create')
+        yield reverse('transfer_edit', args=[self.transfer.pk])
+        yield reverse('transfer_delete', args=[self.transfer.pk])
         yield reverse('budget_list')
         yield reverse('budget_delete', args=[self.budget.pk])
         yield reverse('import_csv')
@@ -140,6 +154,10 @@ class RenderedOutputTests(TestCase):
             'autocapitalize off matters on phones',
             'Totals cover the whole filtered set',
             'The colour picker offers a fixed set',
+            'A running-balance line',
+            'Break-even, only when the line can fall below it',
+            'The yellow badge carries the word',
+            'has no honest slice',
         )
         for url in self.pages():
             body = self.client.get(url).content.decode()

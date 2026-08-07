@@ -5,6 +5,10 @@
 {% block heading %}Wallets{% endblock %}
 
 {% block topbar_actions %}
+  <a href="{% url 'transfer_create' %}" class="btn btn-subtle btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13m-4-4 4 4-4 4"/><path d="M20 16H7m4 4-4-4 4-4"/></svg>
+    <span>Move money</span>
+  </a>
   <a href="{% url 'wallet_create' %}" class="btn btn-primary btn-sm">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
     <span>New</span>
@@ -12,11 +16,6 @@
 {% endblock %}
 
 {% block content %}
-
-<p class="muted small" style="max-width:62ch">
-  Balances are calculated from your opening balance plus every income minus
-  every expense, so they always match the transaction list.
-</p>
 
 <div class="grid grid-2">
   <section class="card">
@@ -62,26 +61,125 @@
     {% endif %}
   </section>
 
-  {% if archived %}
-    <section class="card">
-      <div class="card-head"><h2>Archived</h2></div>
-      <div class="list-rows">
-        {% for wallet in archived %}
-          <div class="list-row">
-            <div class="list-row-main">
-              <div class="list-row-title">
-                {{ wallet.name }} <span class="badge badge-archived">Archived</span>
-              </div>
-              <div class="list-row-meta">Hidden from new transactions</div>
+  <section class="card">
+    {% comment %} Titled "money you're holding" rather than "total": an overdrawn wallet
+       has no honest slice, so when one is excluded the ring's centre figure is
+       deliberately not the combined balance. The caption below says so. {% endcomment %}
+    <div class="card-head"><h2>Share of the money you're holding</h2></div>
+    <div class="card-body">
+      {% include "tracker/_donut.html" with chart=share_chart aria_label="Share of your money by wallet" empty_text="No wallet is holding money right now." %}
+
+      {% if share_excluded %}
+        {% comment %} Naming what the ring leaves out is the point of this line: an
+           overdrawn wallet has no honest slice, so without it the centre
+           figure would silently disagree with the Total beside it. {% endcomment %}
+        <p class="small muted" style="margin-top:.85rem">
+          Not shown:
+          {% for item in share_excluded %}
+            <strong>{{ item.wallet.name }}</strong>
+            {% if item.reason == 'negative' %}{{ item.balance|money_plain }}{% else %}empty{% endif %}{% if not forloop.last %}, {% endif %}
+          {% endfor %}.
+          All wallets together: <strong>{{ total|money_plain }}</strong>.
+        </p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:1rem">
+  <div class="card-head">
+    <h2>Growth</h2>
+    <span class="badge">{{ period_label }}</span>
+  </div>
+  <div class="card-body">
+    {% comment %} The filter lives inside this card rather than at the top of the page
+       on purpose: it changes only this chart. The balances and the share ring
+       above show what you hold *now*, and a page-level date control sitting
+       over them would imply it moved those too. {% endcomment %}
+    {% include "tracker/_filters.html" %}
+
+    <div style="margin-top:1rem">
+      {% include "tracker/_balance_chart.html" with chart=balance_chart %}
+    </div>
+
+    <p class="small muted" style="margin-top:.75rem;margin-bottom:0">
+      {{ range_start|date:"j M Y" }} – {{ plotted_end|date:"j M Y" }}
+    </p>
+  </div>
+</section>
+
+<section class="card" style="margin-top:1rem">
+  <div class="card-head">
+    <h2>Transfers</h2>
+    <a class="btn btn-ghost btn-sm" href="{% url 'transfer_create' %}">Move money</a>
+  </div>
+  {% if transfers %}
+    <div class="list-rows">
+      {% for transfer in transfers %}
+        <div class="list-row">
+          <div class="list-row-main">
+            <div class="list-row-title">
+              {% comment %} The yellow badge carries the word "Transfer" and an arrows icon:
+                 status is never signalled by colour alone. {% endcomment %}
+              <span class="badge badge-warn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13m-4-4 4 4-4 4"/><path d="M20 16H7m4 4-4-4 4-4"/></svg>
+                Transfer
+              </span>
+              {{ transfer.from_wallet.name }} → {{ transfer.to_wallet.name }}
             </div>
-            <div class="list-actions">
-              <a class="btn btn-ghost btn-sm" href="{% url 'wallet_edit' wallet.pk %}">Restore</a>
+            <div class="list-row-meta">
+              {{ transfer.date|date:"j M Y" }}
+              {% if transfer.note %} · {{ transfer.note }}{% endif %}
             </div>
           </div>
-        {% endfor %}
+          <span class="amount">
+            {{ transfer.amount|money_plain }}
+            <span class="amount-alt">{{ transfer.amount|idr }}</span>
+          </span>
+          <div class="list-actions">
+            <a class="btn btn-ghost btn-sm" href="{% url 'transfer_edit' transfer.pk %}">Edit</a>
+            <a class="btn btn-ghost btn-sm" href="{% url 'transfer_delete' transfer.pk %}">Delete</a>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    {% if transfer_count > transfers|length %}
+      <div class="card-body">
+        <p class="small muted" style="margin:0">
+          Showing the {{ transfers|length }} most recent of {{ transfer_count }}.
+        </p>
       </div>
-    </section>
+    {% endif %}
+  {% else %}
+    <div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13m-4-4 4 4-4 4"/><path d="M20 16H7m4 4-4-4 4-4"/></svg>
+      <h3>No transfers yet</h3>
+      <p>Topped up GoPay from your bank? Record it here — it moves the balance
+         without counting as income or an expense.</p>
+      <a class="btn btn-primary btn-sm" href="{% url 'transfer_create' %}">Move money</a>
+    </div>
   {% endif %}
-</div>
+</section>
+
+{% if archived %}
+  <section class="card" style="margin-top:1rem">
+    <div class="card-head"><h2>Archived</h2></div>
+    <div class="list-rows">
+      {% for wallet in archived %}
+        <div class="list-row">
+          <div class="list-row-main">
+            <div class="list-row-title">
+              {{ wallet.name }} <span class="badge badge-archived">Archived</span>
+            </div>
+            <div class="list-row-meta">Hidden from new transactions</div>
+          </div>
+          <div class="list-actions">
+            <a class="btn btn-ghost btn-sm" href="{% url 'wallet_edit' wallet.pk %}">Restore</a>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
 
 {% endblock %}

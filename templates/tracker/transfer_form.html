@@ -1,0 +1,54 @@
+{% extends "tracker/base.html" %}
+
+{% block title %}{{ title }} · Money Tracker{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block fab %}{% endblock %}
+
+{% block content %}
+<div style="max-width:520px">
+  {% if needs_setup %}
+    <section class="card">
+      <div class="card-body">
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>
+          <h3>You need two wallets first</h3>
+          <p>A transfer moves money from one wallet to another, so there has to
+             be somewhere for it to go.</p>
+          <a class="btn btn-primary btn-sm" href="{% url 'wallet_create' %}">Add a wallet</a>
+        </div>
+      </div>
+    </section>
+  {% else %}
+    <section class="card">
+      <div class="card-body">
+        {% comment %} One line, on the page where someone is deciding whether this is
+           the right thing to record. It is the whole point of the feature, and
+           it is not guessable from the fields. {% endcomment %}
+        <p class="muted small" style="margin-bottom:1rem">
+          Not income, not an expense — only the two balances change.
+        </p>
+        <form method="post" class="form-grid" novalidate>
+          {% csrf_token %}
+          {% if form.non_field_errors %}
+            <div class="form-error-summary">
+              {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+            </div>
+          {% endif %}
+          {% include "tracker/_field.html" with field=form.date %}
+          {% include "tracker/_field.html" with field=form.from_wallet %}
+          {% include "tracker/_field.html" with field=form.to_wallet %}
+          {% include "tracker/_field.html" with field=form.amount %}
+          {% include "tracker/_field.html" with field=form.note %}
+          <div class="row" style="margin-top:.25rem">
+            <button type="submit" class="btn btn-primary">
+              {% if instance %}Save changes{% else %}Move money{% endif %}
+            </button>
+            <span class="spacer"></span>
+            <a class="btn btn-ghost" href="{% url 'wallet_list' %}">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

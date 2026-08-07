@@ -18,7 +18,13 @@ shown beside the figures that matter.
   goes, and budget meters. Hand-drawn SVG, so they work offline.
 - **Monthly budgets** per expense category, with progress meters.
 - **Wallets** — cash, bank, e-wallet — with balances computed from your
-  transactions.
+  transactions, a pie of where your money is sitting, and a growth chart whose
+  columns are the total money you held each period — coloured, and marked with
+  a caret, to show whether that was up or down on the period before. Any date
+  range, grouped by week or month.
+- **Transfers between wallets** — topping up GoPay from your bank moves the
+  balance without counting as income or an expense, so your totals, budgets and
+  charts stay honest. Marked in yellow wherever it appears.
 - **CSV export and import**, including re-importing your own export without
   creating duplicates.
 - Responsive: sidebar on desktop, bottom tab bar on a phone. Light and dark
@@ -91,19 +97,35 @@ you a rate the market did not — and **Use live rate** goes back to fetching.
 
 ## Scanning receipts
 
-Set an API key from [console.anthropic.com](https://console.anthropic.com/) and
-a **Scan a receipt** button appears on the New Transaction page:
+The reader talks to any **OpenAI-compatible** endpoint, so the provider is
+configuration rather than code:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
+AI_API_KEY=sk-...
+AI_BASE_URL=https://api.deepseek.com
+AI_MODEL=deepseek-chat
+AI_VISION=false
 ```
 
-Without a key the button is simply not rendered and nothing else changes — the
-app still runs with no environment at all.
+> **Reading a photo needs a model that can see, and DeepSeek's public API is
+> text-only** — `deepseek-chat` and `deepseek-reasoner` both reject images.
+> With the defaults above the **Scan a receipt** button is not rendered. To use
+> scanning, point `AI_BASE_URL` and `AI_MODEL` at an OpenAI-compatible vision
+> model and set `AI_VISION=true`. That flag is a statement about the model, not
+> a preference: without it the button is hidden rather than offered and then
+> failing on every photo.
 
-Tapping it opens the camera. The photo is downscaled in the browser, read by
-Claude Opus 5, and the answer fills in the amount, date, category and note for
-you to check before saving. Roughly **3 cents per scan**.
+Without a key nothing is rendered either, and nothing else changes — the app
+still runs with no environment at all.
+
+With scanning on, a **Scan a receipt** button appears on the New Transaction
+page. Tapping it opens the camera; the photo is downscaled in the browser, read
+by the configured model, and the answer fills in the amount, date, category and
+note for you to check before saving.
+
+*Migrating from an earlier version:* `ANTHROPIC_API_KEY` is no longer read.
+Replace it with the four `AI_*` variables above — there is no fallback, because
+an Anthropic key pointed at another provider just fails authentication.
 
 Three things worth knowing about how it behaves:
 
@@ -257,7 +279,10 @@ Project → Settings → Environment Variables:
 | `DATABASE_URL` | the pooled Neon string from step 1 |
 | `DJANGO_SECRET_KEY` | `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `DJANGO_TIME_ZONE` | `Asia/Jakarta` |
-| `ANTHROPIC_API_KEY` | optional — enables receipt scanning |
+| `AI_API_KEY` | optional — the key for your OpenAI-compatible provider |
+| `AI_BASE_URL` | optional — defaults to `https://api.deepseek.com` |
+| `AI_MODEL` | optional — defaults to `deepseek-chat` |
+| `AI_VISION` | optional — `true` only if `AI_MODEL` can read images |
 
 That is the whole required set. `DJANGO_DEBUG`, `DJANGO_HTTPS`,
 `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` all default correctly
@@ -366,6 +391,10 @@ date,kind,category,wallet,amount,note
 
 Comma and semicolon separators both work, as do UTF-8 and Windows-1252 files.
 
+The export covers **income and expense only**. Transfers between your own
+wallets are not in it, and should not be: they are not money earned or spent, so
+including them would double-count on re-import.
+
 A rupiah-style `1.500.000` is **rejected**, not silently read as 1500000. Files
 exported before the switch to AUD are in rupiah, and importing one as dollars
 would multiply every amount by about 12,000 with nothing on screen to show it.
@@ -397,12 +426,12 @@ api/index.py    Vercel entrypoint -- the WSGI app, nothing else
 vercel.json     routes every path to it
 config/         settings, URLs, WSGI
 tracker/
-  models.py     Category, Wallet, Transaction, Budget, ExchangeRate
+  models.py     Category, Wallet, Transaction, Transfer, Budget, ExchangeRate
   analytics.py  all the grouping and totalling
   charts.py     SVG geometry, computed in Python
   money.py      AUD and rupiah formatting and parsing
   rates.py      fetching, caching, and applying the AUD -> IDR rate
-  receipts.py   reading a receipt photo with Claude
+  receipts.py   reading a receipt photo through an OpenAI-compatible model
   context.py    puts the current rate into every template
   forms.py      forms, incl. the dollar-aware amount field
   views.py      pages, CSV export/import, rate controls
@@ -430,6 +459,14 @@ A few decisions worth knowing before you change things:
   `analytics.clamp_period` coarsens to the finest grouping that still fits.
 - **Wallet balances are computed, never stored.** A cached column would drift the
   moment a row is edited through the admin or a CSV import.
+- **A transfer is its own table, not two transactions.** Direction on a
+  transaction comes from its category, and no category means "neither in nor
+  out" — a synthetic one would have to claim income or expense and would then
+  land in every KPI, category total, budget and chart, suppressible only by an
+  `exclude()` that every future query has to remember. A separate table makes
+  "a transfer is not income or expense" true of the schema instead. The cost is
+  that `Wallet.balance()` and `analytics.wallet_balances()` both have to account
+  for it; a test pins the two together so they cannot drift apart.
 - **Categories in use cannot be deleted**, only archived — the foreign key is
   `PROTECT`, and the delete page routes you to archiving instead.
 - **The rupiah figure is always derived, never stored.** One rate, applied at

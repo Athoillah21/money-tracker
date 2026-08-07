@@ -41,6 +41,11 @@ EXPENSE_COLOR = '#e34948'
 SLICE_GAP = 2.0
 MIN_ARC = 3.0
 
+# A period where something actually happened must never draw as nothing. Same
+# reasoning as MIN_ARC: rounding a real movement down to zero pixels tells the
+# reader the opposite of the truth.
+MIN_BAR = 2.0
+
 
 def _column_path(x, y, width, height, radius=4.0):
     """A column with rounded top corners and a square base.
@@ -58,6 +63,24 @@ def _column_path(x, y, width, height, radius=4.0):
         f'L{x + width - r:.2f},{y:.2f}'
         f'Q{x + width:.2f},{y:.2f} {x + width:.2f},{y + r:.2f}'
         f'L{x + width:.2f},{bottom:.2f}Z'
+    )
+
+
+def _column_path_down(x, y, width, height, radius=4.0):
+    """A column hanging below the axis: rounded bottom, square top.
+
+    The mirror of ``_column_path``. Rounding the end away from the axis is what
+    keeps a bar anchored to it; rounding the joined end would lift it off.
+    """
+    r = min(radius, height, width / 2)
+    bottom = y + height
+    return (
+        f'M{x:.2f},{y:.2f}'
+        f'L{x:.2f},{bottom - r:.2f}'
+        f'Q{x:.2f},{bottom:.2f} {x + r:.2f},{bottom:.2f}'
+        f'L{x + width - r:.2f},{bottom:.2f}'
+        f'Q{x + width:.2f},{bottom:.2f} {x + width:.2f},{bottom - r:.2f}'
+        f'L{x + width:.2f},{y:.2f}Z'
     )
 
 
@@ -282,6 +305,231 @@ def donut(rows, size=196, thickness=26):
         'total': total,
         'total_text': format_aud(total),
         'total_compact': format_aud_compact(total),
+    }
+
+
+def _axis_range(floor, peak, tick_count=4):
+    """Axis bounds that always include zero and put it *on* a gridline.
+
+    A running balance can go negative, so unlike every other chart here the
+    bottom of the plot is not necessarily zero. Zero has to land exactly on a
+    tick, or break-even sits between gridlines and cannot be read off.
+
+    Both directions are sized from a magnitude, never a signed value:
+    ``_nice_ceiling`` takes ``len(str(int(value)))``, so handing it -500 would
+    measure the minus sign as a digit and return the wrong decade.
+
+    Returns ``(axis_min, axis_max, step)`` with ``axis_min <= 0 <= axis_max``
+    and both bounds whole multiples of ``step``.
+    """
+    above = _nice_ceiling(peak) if peak > ZERO else ZERO
+    below = _nice_ceiling(-floor) if floor < ZERO else ZERO
+
+    if above == ZERO and below == ZERO:
+        # An all-zero series is still worth drawing; give it a token axis so
+        # the flat line has somewhere to sit.
+        return ZERO, Decimal('1'), Decimal('1') / Decimal(tick_count)
+
+    # One step has to serve both halves, so size it off the whole span rather
+    # than the larger half -- otherwise a chart that dips below zero silently
+    # gains gridlines, because each half would round up independently.
+    step = _nice_ceiling(above + below) / Decimal(tick_count)
+    steps_up = math.ceil(above / step) if above > ZERO else 0
+    steps_down = math.ceil(below / step) if below > ZERO else 0
+
+    # Keep the total number of intervals at tick_count so the plot does not
+    # gain gridlines as soon as the balance dips below zero.
+    while steps_up + steps_down < tick_count:
+        if steps_up <= steps_down:
+            steps_up += 1
+        else:
+            steps_down += 1
+
+    # `-step * 0` is Decimal('-0'), which is falsy-equal to zero but formats as
+    # "-0" on the axis label. Return a plain zero instead.
+    axis_min = -step * steps_down if steps_down else ZERO
+    return axis_min, step * steps_up, step
+
+
+def _marker_path(cx, cy, direction, size=4.2):
+    """A point marker whose *shape* says which way the balance went.
+
+    Triangle up, triangle down, or a flat bar. Shape rather than colour alone:
+    the fills are the income/expense poles, which are the two hues a
+    red-green-blind reader is least likely to separate at 8px, and the house
+    rule is that meaning never rests on colour by itself.
+    """
+    if direction == 'up':
+        return (
+            f'M{cx:.2f},{cy - size:.2f} '
+            f'L{cx + size:.2f},{cy + size * 0.72:.2f} '
+            f'L{cx - size:.2f},{cy + size * 0.72:.2f} Z'
+        )
+    if direction == 'down':
+        return (
+            f'M{cx:.2f},{cy + size:.2f} '
+            f'L{cx + size:.2f},{cy - size * 0.72:.2f} '
+            f'L{cx - size:.2f},{cy - size * 0.72:.2f} Z'
+        )
+    return (
+        f'M{cx - size:.2f},{cy - 1.3:.2f} '
+        f'L{cx + size:.2f},{cy - 1.3:.2f} '
+        f'L{cx + size:.2f},{cy + 1.3:.2f} '
+        f'L{cx - size:.2f},{cy + 1.3:.2f} Z'
+    )
+
+
+def _change_text(change):
+    """The change with an explicit sign, so direction is legible as text too.
+
+    ``format_aud`` already prefixes a minus, but leaves a rise unmarked -- and
+    "A$ 120.00" beside "Total" reads as another balance rather than a delta.
+    """
+    if change > ZERO:
+        return f'+{format_aud(change)}'
+    if change < ZERO:
+        return format_aud(change)
+    return 'No change'
+
+
+def balance_chart(series, width=760, height=260):
+    """Columns of total money held, coloured by which way the balance moved.
+
+    One bar per bucket, and its **height is the balance itself** -- how much
+    money existed at that point, not how much it changed. Height and colour
+    therefore answer different questions: how much (the bar), and which way it
+    went since the bucket before (its colour and the caret above it).
+
+    That split is the reason there is no line. A line and a column showing the
+    same quantity is one fact drawn twice, and the pair only compete for
+    attention.
+
+    Unlike the trend chart, an all-zero series is **not** empty. Bars flat at
+    zero are real information -- you are holding nothing -- and blanking them
+    would be a lie. ``empty`` here means there is nothing to plot at all.
+
+    A balance can be negative, so a bar can hang below the zero line rather
+    than rise from it. The rounding always goes on the end away from zero,
+    which is what keeps a bar looking anchored to the axis either way.
+    """
+    pad_left, pad_right = 56, 12
+    # Deeper top padding than the other charts: each bar carries a caret, and
+    # the shorter series also carry a value, stacked above the tallest column.
+    pad_top, pad_bottom = 34, 34
+    plot_width = width - pad_left - pad_right
+    plot_height = height - pad_top - pad_bottom
+
+    if not series:
+        return {'empty': True, 'width': width, 'height': height}
+
+    balances = [row['balance'] for row in series]
+    axis_min, axis_max, step = _axis_range(min(balances), max(balances))
+    span = axis_max - axis_min
+
+    def y_for(value):
+        ratio = float((value - axis_min) / span) if span else 0.0
+        return round(pad_top + plot_height - plot_height * ratio, 2)
+
+    ticks = []
+    value = axis_min
+    while value <= axis_max:
+        ticks.append({
+            'value': value,
+            'label': format_aud_compact(value),
+            'y': y_for(value),
+        })
+        value += step
+
+    count = len(series)
+    # One slot per bucket, the bar taking a share of it, so neighbours never
+    # touch. Slots rather than points-on-a-line: a column occupies an interval
+    # of time, it does not sit at an instant, and this also means the end bars
+    # are naturally inside the plot instead of half over the axis.
+    slot = plot_width / count
+    bar_width = max(min(slot * 0.62, 46.0), 2.0)
+
+    label_step = max(1, count // 12 + (1 if count % 12 else 0))
+    # Past this many bars a caret per column is a row of confetti, so thin them
+    # the same way as the labels.
+    caret_step = label_step if count > 26 else 1
+    # Values are only legible while there is room for the text between bars.
+    show_values = count <= 8
+
+    directions = {'up': 'rose', 'down': 'fell', 'flat': 'did not change'}
+
+    zero_y = y_for(ZERO)
+
+    points = []
+    for index, row in enumerate(series):
+        cx = pad_left + slot * (index + 0.5)
+        value_y = y_for(row['balance'])
+        direction = row['direction']
+
+        # The bar runs from the zero line to the balance, so an overdrawn
+        # wallet hangs below rather than being drawn as though it were money.
+        bar_height = abs(value_y - zero_y)
+        if row['balance'] != ZERO:
+            bar_height = max(bar_height, MIN_BAR)
+        bar_x = cx - bar_width / 2
+        if row['balance'] >= ZERO:
+            bar_top = zero_y - bar_height
+            bar_path = _column_path(bar_x, bar_top, bar_width, bar_height)
+            # Caret and value stack upward from the top of the bar.
+            caret_y = bar_top - 9
+            value_label_y = bar_top - 20
+        else:
+            bar_top = zero_y + bar_height
+            bar_path = _column_path_down(bar_x, zero_y, bar_width, bar_height)
+            caret_y = bar_top + 11
+            value_label_y = bar_top + 22
+
+        points.append({
+            'bar_path': bar_path,
+            # A zero balance has no column to draw, but it still gets a caret
+            # and a hover zone -- "nothing left" is a fact, not a gap.
+            'bar_visible': row['balance'] != ZERO,
+            'cx': round(cx, 2),
+            'label': row['label'],
+            'label_long': row['label_long'],
+            'label_x': round(cx, 2),
+            'show_label': index % label_step == 0 or index == count - 1,
+            'show_caret': index % caret_step == 0 or index == count - 1,
+            'show_value': show_values,
+            'balance': row['balance'],
+            'balance_text': format_aud(row['balance']),
+            'value_text': format_aud_compact(row['balance']),
+            'value_y': round(value_label_y, 2),
+            'change': row['change'],
+            'change_text': _change_text(row['change']),
+            'direction': direction,
+            'direction_word': directions[direction],
+            'caret_path': _marker_path(cx, caret_y, direction),
+            # The whole slot is hoverable, so the pointer never has to find a
+            # thin column.
+            'hover_x': round(pad_left + slot * index, 2),
+            'hover_width': round(slot, 2),
+            # The most recent bucket is the one the reader came for.
+            'is_latest': index == count - 1,
+        })
+
+    return {
+        'empty': False,
+        'width': width,
+        'height': height,
+        'plot_left': pad_left,
+        'plot_top': pad_top,
+        'plot_width': round(plot_width, 2),
+        'plot_height': round(plot_height, 2),
+        'baseline_y': round(pad_top + plot_height, 2),
+        'label_y': round(pad_top + plot_height + 20, 2),
+        'ticks': ticks,
+        'points': points,
+        'axis_min': axis_min,
+        'axis_max': axis_max,
+        # Only worth drawing a separate zero line when it is not the axis.
+        'has_negative': axis_min < ZERO,
+        'zero_y': zero_y,
+        'bar_width': round(bar_width, 2),
     }
 
 

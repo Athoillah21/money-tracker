@@ -233,9 +233,9 @@
   // The block starts hidden in the template and is revealed here, so a browser
   // without JavaScript is never shown a button that cannot do anything.
 
-  // Claude's high-resolution tier. Receipts are small print, and this is where
-  // the accuracy is; halving it would halve the per-scan cost and lose totals
-  // on faint thermal paper.
+  // The reader's high-resolution tier. Receipts are small print, and this is
+  // where the accuracy is; halving it would halve the per-scan cost and lose
+  // totals on faint thermal paper.
   var SCAN_MAX_EDGE = 2576;
 
   (function () {

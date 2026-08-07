@@ -560,6 +560,44 @@ main {
 }
 .chart-bar-income { fill: var(--income); }
 .chart-bar-expense { fill: var(--expense); }
+/* Direction carets above each balance column. Shape carries the meaning on its
+   own -- see _marker_path in charts.py -- and the fill only reinforces it. */
+.chart-mark-up,
+.chart-mark-down,
+.chart-mark-flat {
+  stroke: none;
+}
+.chart-mark-up { fill: var(--income); }
+.chart-mark-down { fill: var(--expense); }
+.chart-mark-flat { fill: var(--ink-muted); }
+
+/* Balance columns. The fill is a vertical fade rather than a flat block: the
+   value is read off the top of the bar, so the top is where the colour should
+   be strongest and the base can recede toward the axis. Gradient stops are
+   CSS custom properties, so each theme still supplies its own hue. */
+.chart-col-up { fill: url(#bal-grad-up); }
+.chart-col-down { fill: url(#bal-grad-down); }
+.chart-col-flat { fill: url(#bal-grad-flat); }
+
+.grad-up-from { stop-color: var(--income); stop-opacity: 1; }
+.grad-up-to { stop-color: var(--income); stop-opacity: 0.34; }
+.grad-down-from { stop-color: var(--expense); stop-opacity: 1; }
+.grad-down-to { stop-color: var(--expense); stop-opacity: 0.34; }
+.grad-flat-from { stop-color: var(--ink-muted); stop-opacity: 0.85; }
+.grad-flat-to { stop-color: var(--ink-muted); stop-opacity: 0.28; }
+
+/* The most recent bucket is the one the reader came for, so it is outlined
+   rather than left to be found by counting from the right. */
+.chart-col-latest {
+  stroke: var(--ink-2);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+
+.dot-flat { background: var(--ink-muted); }
+/* Break-even, drawn only when the balance line can fall below it. Dashed so it
+   is distinguishable from both the gridlines and the axis. */
+.chart-zero-line { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart-hover-zone { fill: transparent; cursor: default; }
 .chart-hover-zone:hover { fill: color-mix(in srgb, var(--brand-500) 7%, transparent); }
 .chart-value-label {

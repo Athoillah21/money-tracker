@@ -166,14 +166,37 @@ class Wallet(models.Model):
 
     @property
     def in_use(self):
-        return self.transactions.exists()
+        return (
+            self.transactions.exists()
+            or self.transfers_out.exists()
+            or self.transfers_in.exists()
+        )
+
+    @property
+    def color_slot(self):
+        """Chart slot, derived from the pk rather than chosen.
+
+        Stable for the life of the row, and needs no field, migration or
+        picker. Cycling by position in the list would not be: wallets are
+        ordered by name, so adding or renaming one would recolour every other.
+
+        Past eight wallets two share a hue. The donut's slice gap and its named
+        legend row already keep same-coloured neighbours apart, and the legend
+        is what carries identity anyway.
+        """
+        return str(self.pk % 8 + 1) if self.pk else '1'
 
     def balance(self):
-        """Opening balance plus income minus expenses.
+        """Opening balance, plus income minus expenses, plus transfers in
+        minus transfers out.
 
         Computed on demand rather than stored: a cached balance column would
         drift the moment a transaction is edited or deleted outside the normal
         path (admin, shell, CSV import), and nothing would detect the drift.
+
+        For a whole list of wallets use ``analytics.wallet_balances()``, which
+        does this arithmetic for every wallet in a fixed number of queries
+        rather than two per wallet.
         """
         totals = self.transactions.aggregate(
             income=models.Sum(
@@ -185,7 +208,19 @@ class Wallet(models.Model):
                 default=Decimal('0'),
             ),
         )
-        return self.opening_balance + totals['income'] - totals['expense']
+        moved = Transfer.objects.involving(self).aggregate(
+            into=models.Sum(
+                'amount', filter=models.Q(to_wallet=self), default=Decimal('0'),
+            ),
+            out=models.Sum(
+                'amount', filter=models.Q(from_wallet=self), default=Decimal('0'),
+            ),
+        )
+        return (
+            self.opening_balance
+            + totals['income'] - totals['expense']
+            + moved['into'] - moved['out']
+        )
 
 
 class TransactionQuerySet(models.QuerySet):
@@ -258,6 +293,81 @@ class Transaction(models.Model):
     def signed_amount(self):
         """Positive for income, negative for expense -- for net calculations."""
         return self.amount if self.is_income else -self.amount
+
+
+class TransferQuerySet(models.QuerySet):
+    def in_range(self, start, end):
+        """Inclusive both ends, matching TransactionQuerySet."""
+        return self.filter(date__gte=start, date__lte=end)
+
+    def for_display(self):
+        # Every row names both wallets, so join them once rather than firing
+        # two extra queries per row.
+        return self.select_related('from_wallet', 'to_wallet')
+
+    def involving(self, wallet):
+        return self.filter(
+            models.Q(from_wallet=wallet) | models.Q(to_wallet=wallet),
+        )
+
+
+class Transfer(models.Model):
+    """Money moved between two wallets. Never income, never expense.
+
+    Deliberately not a pair of Transactions. Direction on a transaction comes
+    from its category, and there is no category meaning "neither in nor out" --
+    a synthetic one would have to claim ``IN`` or ``EX`` and would then land in
+    every KPI, category total, budget and chart in the app, suppressible only
+    by an ``exclude()`` that every future query has to remember. Keeping
+    transfers in their own table makes "a transfer is not income or expense" a
+    fact about the schema instead.
+
+    It also avoids storing one movement as two rows with nothing to reconcile
+    them, which is the same reasoning as point 2 in the module docstring.
+    """
+
+    date = models.DateField(default=timezone.localdate, db_index=True)
+    amount = models.DecimalField(
+        **MONEY_FIELD,
+        validators=[MinValueValidator(Decimal('0.01'))],
+        help_text='Always positive. It leaves one wallet and lands in the other.',
+    )
+    from_wallet = models.ForeignKey(
+        Wallet, on_delete=models.PROTECT, related_name='transfers_out',
+    )
+    to_wallet = models.ForeignKey(
+        Wallet, on_delete=models.PROTECT, related_name='transfers_in',
+    )
+    note = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = TransferQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['-date', '-pk']
+        indexes = [
+            models.Index(fields=['-date', '-id'], name='transfer_date_pk_idx'),
+            models.Index(fields=['from_wallet'], name='transfer_from_idx'),
+            models.Index(fields=['to_wallet'], name='transfer_to_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name='transfer_amount_positive',
+            ),
+            # A wallet cannot transfer to itself: both legs would cancel, so
+            # the row would record a movement that never happened. Both columns
+            # are non-null, so the negated Q has no three-valued-logic hole.
+            models.CheckConstraint(
+                condition=~models.Q(from_wallet=models.F('to_wallet')),
+                name='transfer_wallets_differ',
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f'{self.date} {self.from_wallet} -> {self.to_wallet} {self.amount}'
+        )
 
 
 class Budget(models.Model):

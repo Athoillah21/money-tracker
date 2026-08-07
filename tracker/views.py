@@ -28,9 +28,11 @@ from . import analytics, charts, rates, receipts
 from .analytics import DAY, MONTH, PERIODS, WEEK
 from .forms import (
     MAX_AMOUNT, BudgetForm, CategoryForm, CsvImportForm, RateOverrideForm,
-    TransactionForm, WalletForm,
+    TransactionForm, TransferForm, WalletForm,
 )
-from .models import Budget, Category, Kind, Transaction, Wallet, WalletType
+from .models import (
+    Budget, Category, Kind, Transaction, Transfer, Wallet, WalletType,
+)
 from .money import format_aud, format_rupiah, parse_aud
 
 PAGE_SIZE = 25
@@ -319,6 +321,14 @@ def receipt_scan(request):
     was, and the deployment target has a read-only filesystem anyway.
     """
     if not settings.RECEIPT_SCAN_ENABLED:
+        # Distinguish the two reasons. The button is not rendered in either
+        # case, so only a hand-crafted POST arrives here -- and "you have a key
+        # but your model cannot see" is the one worth saying out loud.
+        if settings.AI_API_KEY and not settings.AI_VISION_ENABLED:
+            return _scan_error(
+                'The configured model cannot read images, so scanning is off.',
+                status=503,
+            )
         return _scan_error('Receipt scanning is not switched on.', status=503)
 
     upload = request.FILES.get('image')
@@ -331,7 +341,7 @@ def receipt_scan(request):
 
     media_type = (upload.content_type or '').split(';')[0].strip().lower()
     if media_type not in SCAN_MEDIA_TYPES:
-        return _scan_error('That file is not an image Claude can read.')
+        return _scan_error('That file is not an image the reader can accept.')
 
     result = receipts.read_receipt(upload.read(), media_type=media_type)
     if not result.ok:
@@ -343,7 +353,7 @@ def receipt_scan(request):
     if error:
         return _scan_error(error, status=422)
 
-    # An unrecognised name means Claude picked something not on the list, so
+    # An unrecognised name means the model picked something not on the list, so
     # leave the field blank rather than guess at what it meant.
     category = None
     if reading.category:
@@ -465,15 +475,62 @@ def category_delete(request, pk):
 
 # -------------------------------------------------------------------- wallets
 
+def _growth_window(request):
+    """Range and grouping for the wallet growth chart.
+
+    Reuses the dashboard's filter reader -- same presets, same custom dates,
+    same defaulting to this month -- then narrows the grouping to week or
+    month. A running balance grouped by day is mostly flat segments between the
+    few days something actually happened, so the control does not offer it.
+    """
+    window = _range_from_request(request)
+    period = request.GET.get('period')
+    if period not in analytics.GROWTH_PERIODS:
+        period = WEEK
+    # clamp_period only ever coarsens, so the result stays inside
+    # GROWTH_PERIODS.
+    window['period'] = analytics.clamp_period(
+        period, window['start'], window['end'],
+    )
+    return window
+
+
 def wallet_list(request):
     rows, total = analytics.wallet_balances()
     archived = Wallet.objects.filter(is_archived=True).order_by(Lower('name'))
-    return render(request, 'tracker/wallet_list.html', {
+    slices, share_excluded, positive_total = analytics.wallet_share(rows)
+
+    window = _growth_window(request)
+    series = analytics.balance_series(
+        window['period'], window['start'], window['end'], today=window['today'],
+    )
+
+    context = {
         'nav': 'wallets',
         'rows': rows,
         'total': total,
         'archived': archived,
-    })
+        'share_chart': charts.donut(slices),
+        'share_excluded': share_excluded,
+        # Equal to `total` only when nothing was excluded, which is exactly why
+        # the template has to label which of the two it is showing.
+        'positive_total': positive_total,
+        'balance_chart': charts.balance_chart(series),
+        # The rows behind the chart, so a test can assert what was plotted
+        # rather than re-deriving it from SVG geometry.
+        'balance_chart_series': series,
+        'transfers': Transfer.objects.for_display()[:10],
+        'transfer_count': Transfer.objects.count(),
+    }
+    context.update(_range_context(window))
+    # What the chart actually drew. `balance_series` stops at today, so a
+    # preset running to the end of the month would otherwise be captioned with
+    # a range wider than the columns on screen.
+    context['plotted_end'] = min(window['end'], window['today'])
+    # The shared filter partial lists whatever `periods` holds; day is not on
+    # offer here, so it must not appear as a choice.
+    context['periods'] = [(WEEK, 'Week'), (MONTH, 'Month')]
+    return render(request, 'tracker/wallet_list.html', context)
 
 
 def _wallet_form_view(request, instance=None):
@@ -507,6 +564,10 @@ def wallet_edit(request, pk):
 def wallet_delete(request, pk):
     wallet = get_object_or_404(Wallet, pk=pk)
     in_use_count = wallet.transactions.count()
+    # Both transfer legs are PROTECT too, so a wallet whose only history is a
+    # transfer is equally undeletable -- and saying "transactions" there would
+    # send someone looking for rows that do not exist.
+    transfer_count = Transfer.objects.involving(wallet).count()
 
     if request.method == 'POST':
         if request.POST.get('action') == 'archive':
@@ -517,9 +578,15 @@ def wallet_delete(request, pk):
         try:
             wallet.delete()
         except ProtectedError:
+            held = []
+            if in_use_count:
+                held.append('transactions')
+            if transfer_count:
+                held.append('transfers')
             messages.error(
                 request,
-                f'"{wallet.name}" still has transactions. Archive it instead.',
+                f'"{wallet.name}" still has {" and ".join(held) or "history"}. '
+                f'Archive it instead.',
             )
             return redirect('wallet_list')
         messages.success(request, f'Deleted wallet "{wallet.name}".')
@@ -529,7 +596,65 @@ def wallet_delete(request, pk):
         'nav': 'wallets',
         'wallet': wallet,
         'in_use_count': in_use_count,
+        'transfer_count': transfer_count,
         'balance': wallet.balance(),
+    })
+
+
+def _transfer_form_view(request, instance=None):
+    if request.method == 'POST':
+        form = TransferForm(request.POST, instance=instance)
+        if form.is_valid():
+            saved = form.save()
+            messages.success(
+                request,
+                f'{"Updated" if instance else "Moved"} '
+                f'{format_aud(saved.amount)} from {saved.from_wallet.name} '
+                f'to {saved.to_wallet.name}.',
+            )
+            return redirect('wallet_list')
+    else:
+        form = TransferForm(instance=instance)
+    return render(request, 'tracker/transfer_form.html', {
+        'nav': 'wallets',
+        'form': form,
+        'instance': instance,
+        'title': 'Edit transfer' if instance else 'Move money',
+        # Two wallets are the minimum for a transfer to mean anything, so say
+        # so rather than offering a form that cannot validate.
+        'needs_setup': Wallet.objects.active().count() < 2,
+    })
+
+
+def transfer_create(request):
+    return _transfer_form_view(request)
+
+
+def transfer_edit(request, pk):
+    return _transfer_form_view(request, instance=get_object_or_404(Transfer, pk=pk))
+
+
+def transfer_delete(request, pk):
+    transfer = get_object_or_404(
+        Transfer.objects.for_display(), pk=pk,
+    )
+    if request.method == 'POST':
+        transfer.delete()
+        messages.success(request, 'Deleted the transfer.')
+        return redirect('wallet_list')
+
+    return render(request, 'tracker/confirm_delete.html', {
+        'nav': 'wallets',
+        'title': 'Delete transfer',
+        'object_label': (
+            f'{format_aud(transfer.amount)} from '
+            f'{transfer.from_wallet.name} to {transfer.to_wallet.name}'
+        ),
+        'detail': (
+            f'{transfer.date:%d %b %Y}. Both wallet balances go back to what '
+            f'they were before this move.'
+        ),
+        'cancel_url': 'wallet_list',
     })
 
 

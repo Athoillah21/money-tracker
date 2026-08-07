@@ -18,7 +18,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-import anthropic
+import httpx
+import openai
 
 from tracker import rates, receipts
 from tracker.models import Category, ExchangeRate, Kind, Wallet, WalletType
@@ -103,7 +104,11 @@ class ReadReceiptTests(TestCase):
     """The API call itself: every failure has to come back as a message."""
 
     def call(self, **client_kwargs):
-        with override_settings(RECEIPT_SCAN_ENABLED=True, ANTHROPIC_API_KEY='sk-test'):
+        with override_settings(
+            RECEIPT_SCAN_ENABLED=True,
+            AI_API_KEY='sk-test',
+            AI_MODEL='some-vision-model',
+        ):
             with mock.patch.object(receipts, '_client') as build:
                 build.return_value = mock.Mock(**client_kwargs)
                 return receipts.read_receipt(PIXEL)
@@ -111,17 +116,28 @@ class ReadReceiptTests(TestCase):
     def test_a_missing_sdk_is_reported_not_raised(self):
         # A deployment that set a key but skipped `pip install` must get a
         # message, not an ImportError surfacing as a 500 on every scan.
-        with override_settings(RECEIPT_SCAN_ENABLED=True, ANTHROPIC_API_KEY='sk-test'):
+        with override_settings(RECEIPT_SCAN_ENABLED=True, AI_API_KEY='sk-test'):
             with mock.patch.object(receipts, '_sdk', return_value=None):
                 result = receipts.read_receipt(PIXEL)
         self.assertFalse(result.ok)
         self.assertIn('not installed', result.error)
 
-    def response(self, parsed, stop_reason='end_turn'):
-        return mock.Mock(parsed_output=parsed, stop_reason=stop_reason)
+    def response(self, parsed, finish_reason='stop', refusal=None, content=None):
+        """A completion shaped like the SDK's.
+
+        `refusal` and `content` are set explicitly rather than left to Mock's
+        auto-attributes: a bare Mock answers every attribute with a truthy
+        Mock, which would make each of these read as a refusal.
+        """
+        message = mock.Mock(parsed=parsed, refusal=refusal, content=content)
+        return mock.Mock(
+            choices=[mock.Mock(message=message, finish_reason=finish_reason)],
+        )
 
     def test_a_good_reading_comes_back_intact(self):
-        result = self.call(**{'messages.parse.return_value': self.response(reading())})
+        result = self.call(**{
+            'chat.completions.parse.return_value': self.response(reading()),
+        })
         self.assertTrue(result.ok)
         self.assertEqual(result.reading.total, '47.30')
         self.assertEqual(result.reading.merchant, 'Coles Supermarkets')
@@ -135,51 +151,130 @@ class ReadReceiptTests(TestCase):
         self.assertIn('switched off', result.error)
 
     def test_missing_api_key_is_reported_not_raised(self):
-        with override_settings(RECEIPT_SCAN_ENABLED=True, ANTHROPIC_API_KEY=''):
+        with override_settings(RECEIPT_SCAN_ENABLED=True, AI_API_KEY=''):
             result = receipts.read_receipt(PIXEL)
         self.assertFalse(result.ok)
-        self.assertIn('No Claude API key', result.error)
+        self.assertIn('No AI API key', result.error)
 
     def test_a_refusal_is_handled_before_the_result_is_read(self):
-        # A decline arrives as an ordinary 200 with no content, so reading the
-        # result first would be an AttributeError on a live refusal.
+        # A decline arrives as an ordinary 200 carrying a refusal rather than
+        # content, so reading the result first would report the wrong thing.
         result = self.call(**{
-            'messages.parse.return_value': self.response(None, stop_reason='refusal'),
+            'chat.completions.parse.return_value': self.response(
+                None, refusal='I cannot help with that.',
+            ),
         })
         self.assertFalse(result.ok)
         self.assertIn('declined', result.error)
 
+    def test_a_truncated_reply_says_so_rather_than_blaming_the_photo(self):
+        # Nothing is wrong with the picture, so "try another shot" would send
+        # the reader off in the wrong direction.
+        result = self.call(**{
+            'chat.completions.parse.return_value': self.response(
+                None, finish_reason='length',
+            ),
+        })
+        self.assertFalse(result.ok)
+        self.assertIn('cut off', result.error)
+
     def test_an_unparseable_reply_is_reported(self):
-        result = self.call(**{'messages.parse.return_value': self.response(None)})
+        result = self.call(**{
+            'chat.completions.parse.return_value': self.response(None),
+        })
         self.assertFalse(result.ok)
         self.assertIn('Could not read anything', result.error)
 
+    def test_a_provider_without_strict_mode_falls_back_to_plain_json(self):
+        # Not every OpenAI-compatible endpoint implements json_schema. The
+        # fallback has to validate on this side rather than trust the reply.
+        payload = (
+            '{"merchant": "Coles", "date": "2026-07-20", "total": "47.30", '
+            '"currency": "AUD", "category": "Food & Drink", '
+            '"note": "groceries", "confidence": "high"}'
+        )
+        result = self.call(**{
+            'chat.completions.parse.side_effect': self.bad_request(),
+            'chat.completions.create.return_value': self.response(
+                None, content=payload,
+            ),
+        })
+        self.assertTrue(result.ok)
+        self.assertEqual(result.reading.total, '47.30')
+        # Still a string, exactly as in strict mode -- the Decimal rule
+        # downstream depends on it.
+        self.assertIsInstance(result.reading.total, str)
+
+    def test_json_of_the_wrong_shape_is_reported_not_raised(self):
+        result = self.call(**{
+            'chat.completions.parse.side_effect': self.bad_request(),
+            'chat.completions.create.return_value': self.response(
+                None, content='{"merchant": "Coles"}',
+            ),
+        })
+        self.assertFalse(result.ok)
+        self.assertIn('Could not read anything', result.error)
+
+    def test_a_text_only_model_says_it_cannot_see(self):
+        # The one failure a correct key and a working network still produce on
+        # every single photo, so it has to name the cause.
+        result = self.call(**{
+            'chat.completions.parse.side_effect': self.bad_request(),
+            'chat.completions.create.side_effect': self.bad_request(),
+        })
+        self.assertFalse(result.ok)
+        self.assertIn('may not accept images', result.error)
+        self.assertIn('some-vision-model', result.error)
+
+    @staticmethod
+    def bad_request():
+        request = httpx.Request('POST', 'https://api.deepseek.com/chat/completions')
+        return openai.BadRequestError(
+            'no image support',
+            response=httpx.Response(400, request=request),
+            body=None,
+        )
+
     def test_every_api_failure_becomes_a_message(self):
-        request = mock.Mock()
-        response = mock.Mock(status_code=500, headers={}, request=request)
+        request = httpx.Request('POST', 'https://api.deepseek.com/chat/completions')
         cases = [
-            (anthropic.APIConnectionError(request=request), 'Could not reach Claude'),
-            (anthropic.APITimeoutError(request=request), 'took too long'),
             (
-                anthropic.RateLimitError(
-                    'slow down', response=mock.Mock(status_code=429, headers={}), body=None,
+                openai.APIConnectionError(request=request),
+                'Could not reach the receipt reader',
+            ),
+            (openai.APITimeoutError(request), 'took too long'),
+            (
+                openai.RateLimitError(
+                    'slow down',
+                    response=httpx.Response(429, request=request), body=None,
                 ),
                 'Too many scans',
             ),
             (
-                anthropic.AuthenticationError(
-                    'bad key', response=mock.Mock(status_code=401, headers={}), body=None,
+                openai.AuthenticationError(
+                    'bad key',
+                    response=httpx.Response(401, request=request), body=None,
                 ),
                 'key was rejected',
             ),
             (
-                anthropic.APIStatusError('boom', response=response, body=None),
+                openai.PermissionDeniedError(
+                    'not allowed',
+                    response=httpx.Response(403, request=request), body=None,
+                ),
+                'not allowed to use that model',
+            ),
+            (
+                openai.APIStatusError(
+                    'boom',
+                    response=httpx.Response(500, request=request), body=None,
+                ),
                 'returned an error (500)',
             ),
         ]
         for error, expected in cases:
             with self.subTest(error=type(error).__name__):
-                result = self.call(**{'messages.parse.side_effect': error})
+                result = self.call(**{'chat.completions.parse.side_effect': error})
                 self.assertFalse(result.ok)
                 self.assertIn(expected, result.error)
 
@@ -303,7 +398,7 @@ class ReceiptScanViewTests(PinnedRateMixin, TestCase):
         self.assertIn('150.000', data['original'])
 
     def test_an_upstream_failure_is_reported_as_such(self):
-        response = self.scan(ReceiptResult(error='Could not reach Claude.'))
+        response = self.scan(ReceiptResult(error='Could not reach the receipt reader.'))
         self.assertEqual(response.status_code, 502)
         self.assertFalse(response.json()['ok'])
         self.assertIn('Could not reach', response.json()['error'])
@@ -340,6 +435,20 @@ class ReceiptScanViewTests(PinnedRateMixin, TestCase):
                 reverse('receipt_scan'), {'image': self.photo()},
             )
         self.assertEqual(response.status_code, 503)
+
+    def test_a_text_only_model_closes_the_endpoint_with_its_own_reason(self):
+        # A key is set, so "not switched on" would be misleading -- the reason
+        # is the model, and only a hand-crafted POST gets this far anyway.
+        with override_settings(
+            RECEIPT_SCAN_ENABLED=False,
+            AI_API_KEY='sk-test',
+            AI_VISION_ENABLED=False,
+        ):
+            response = self.client.post(
+                reverse('receipt_scan'), {'image': self.photo()},
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('cannot read images', response.json()['error'])
 
     def test_get_is_rejected(self):
         self.assertEqual(self.client.get(reverse('receipt_scan')).status_code, 405)

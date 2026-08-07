@@ -94,6 +94,14 @@
   </div>
 </div>
 
+{% comment %} Transfers deliberately do not appear in this list: the tiles above, the
+   kind filter and the CSV export are all defined as income and expense, and a
+   third row type would make each of them either wrong or conditional. {% endcomment %}
+<p class="small muted" style="margin:-.5rem 0 1rem">
+  Moved money between your own wallets? That is not income or an expense —
+  <a href="{% url 'wallet_list' %}">record it as a transfer</a>.
+</p>
+
 <section class="card">
   {% if page_obj.object_list %}
     {% comment %} Desktop: a full table. Phone: the same rows as a tap-friendly list --

@@ -16,7 +16,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 
-from .models import Budget, Category, Kind, Transaction, Wallet
+from .models import Budget, Category, Kind, Transaction, Transfer, Wallet
 
 ZERO = Decimal('0')
 
@@ -28,6 +28,14 @@ PERIODS = (DAY, WEEK, MONTH)
 PERIOD_LABELS = {DAY: 'Daily', WEEK: 'Weekly', MONTH: 'Monthly'}
 
 _TRUNC = {DAY: TruncDay, WEEK: TruncWeek, MONTH: TruncMonth}
+
+# Groupings the growth line offers. Day is deliberately absent: a running
+# balance is a trend, and a daily one over any useful range is mostly flat
+# segments between the few days something actually happened.
+GROWTH_PERIODS = (WEEK, MONTH)
+
+# What one bucket is called when naming the date it closes on.
+BUCKET_NOUNS = {DAY: 'Day', WEEK: 'Week', MONTH: 'Month'}
 
 
 # --------------------------------------------------------------- date helpers
@@ -345,12 +353,191 @@ def budget_status(month, today=None):
     return results
 
 
+def _transaction_net_by_wallet(wallet_ids):
+    """Income minus expenses, grouped by wallet, in one query."""
+    rows = (
+        Transaction.objects.filter(wallet_id__in=wallet_ids)
+        .values('wallet_id')
+        .annotate(
+            income=Sum('amount', filter=Q(category__kind=Kind.INCOME), default=ZERO),
+            expense=Sum('amount', filter=Q(category__kind=Kind.EXPENSE), default=ZERO),
+        )
+    )
+    return {row['wallet_id']: row['income'] - row['expense'] for row in rows}
+
+
+def _transfer_net_by_wallet(wallet_ids):
+    """Transfers in minus transfers out, per wallet.
+
+    Two queries rather than one: a transfer row names two wallets in two
+    different columns, so no single GROUP BY answers both legs at once.
+    """
+    out = dict(
+        Transfer.objects.filter(from_wallet_id__in=wallet_ids)
+        .values_list('from_wallet_id').annotate(total=Sum('amount'))
+    )
+    into = dict(
+        Transfer.objects.filter(to_wallet_id__in=wallet_ids)
+        .values_list('to_wallet_id').annotate(total=Sum('amount'))
+    )
+    return {
+        pk: into.get(pk, ZERO) - out.get(pk, ZERO) for pk in wallet_ids
+    }
+
+
 def wallet_balances():
-    """Current balance per active wallet, plus the combined total."""
-    wallets = Wallet.objects.active()
-    rows = [{'wallet': wallet, 'balance': wallet.balance()} for wallet in wallets]
+    """Current balance per active wallet, plus the combined total.
+
+    A fixed four queries rather than two per wallet: this page always shows
+    every wallet, so calling ``Wallet.balance()`` per row would be an N+1 that
+    grows with the list. The arithmetic must stay identical to that method --
+    ``test_transfers`` pins the two together.
+    """
+    wallets = list(Wallet.objects.active())
+    ids = [wallet.pk for wallet in wallets]
+    txn = _transaction_net_by_wallet(ids)
+    moved = _transfer_net_by_wallet(ids)
+    rows = [
+        {
+            'wallet': wallet,
+            'balance': (
+                wallet.opening_balance
+                + txn.get(wallet.pk, ZERO)
+                + moved.get(wallet.pk, ZERO)
+            ),
+        }
+        for wallet in wallets
+    ]
     total = sum((row['balance'] for row in rows), ZERO)
     return rows, total
+
+
+def wallet_share(rows):
+    """Slices for ``charts.donut()``, plus the wallets that have no honest one.
+
+    A ring shows parts of a whole. An overdrawn wallet is not a part of
+    anything -- a negative arc runs backwards and overlaps its neighbours --
+    and an empty one is an invisible arc with a 0% legend row. Both are pulled
+    out and returned separately so the page can name them in words rather than
+    dropping them silently.
+
+    ``positive_total`` is therefore *not* the combined balance whenever
+    anything is excluded, which is why the caller has to say which figure it is
+    showing.
+
+    Takes the rows from ``wallet_balances()`` so the balances are not
+    recomputed.
+    """
+    slices, excluded = [], []
+    for row in rows:
+        if row['balance'] > ZERO:
+            slices.append(row)
+        else:
+            excluded.append({
+                'wallet': row['wallet'],
+                'balance': row['balance'],
+                'reason': 'negative' if row['balance'] < ZERO else 'zero',
+            })
+
+    slices.sort(key=lambda row: row['balance'], reverse=True)
+    positive_total = sum((row['balance'] for row in slices), ZERO)
+
+    return (
+        [
+            {
+                'name': row['wallet'].name,
+                'total': row['balance'],
+                'color_slot': row['wallet'].color_slot,
+                'share': (
+                    float(row['balance'] / positive_total * 100)
+                    if positive_total else 0.0
+                ),
+            }
+            for row in slices
+        ],
+        excluded,
+        positive_total,
+    )
+
+
+def balance_series(period, start, end, today=None):
+    """Combined balance across active wallets at the end of each bucket.
+
+    The range is cut off at today. Presets like "this month" and "this year"
+    run to the end of the period, and a balance carried forward into those
+    weeks would draw full-height columns for time that has not happened --
+    stating as fact what is only "nothing has changed it yet". An income chart
+    gets away with this because a future bucket is honestly zero; a balance
+    chart does not.
+
+    Running, not per-bucket: each point is the balance you would actually have
+    seen on that date. So the window cannot start from zero -- the baseline
+    carries every wallet's opening balance plus the net of every transaction
+    strictly *before* the range. ``bucket_totals`` only knows about the range
+    it is handed, so everything earlier is summed here.
+
+    ``bucket_totals`` aligns the first bucket to its containing week or month,
+    which can begin before ``start``. That is not double counting: the baseline
+    covers everything before ``start`` and the bucket covers the rest, so the
+    running total at each bucket's end is still every transaction up to that
+    date.
+
+    Transfers are absent on purpose, and that is not an oversight: a transfer
+    takes ``amount`` out of one wallet and puts the same ``amount`` into
+    another, so its effect on the *combined* total is exactly zero. Including
+    them would add and subtract the same number at every point.
+
+    Archived wallets are left out, matching ``wallet_balances()``, so the last
+    point equals the total shown beside the chart -- provided the range reaches
+    today.
+    """
+    end = min(end, today or date.today())
+    if end < start:
+        # A window entirely in the future has nothing to say yet.
+        return []
+
+    active = Wallet.objects.active()
+    opening = active.aggregate(total=Sum('opening_balance', default=ZERO))['total']
+
+    earlier = (
+        Transaction.objects.filter(wallet__is_archived=False, date__lt=start)
+        .aggregate(
+            income=Sum('amount', filter=Q(category__kind=Kind.INCOME), default=ZERO),
+            expense=Sum('amount', filter=Q(category__kind=Kind.EXPENSE), default=ZERO),
+        )
+    )
+    running = opening + earlier['income'] - earlier['expense']
+
+    qs = Transaction.objects.filter(wallet__is_archived=False).in_range(start, end)
+    noun = BUCKET_NOUNS.get(period, 'Period')
+    series = []
+    for row in bucket_totals(qs, period, start, end):
+        previous = running
+        running += row['net']
+        closes = next_bucket(row['bucket'], period) - timedelta(days=1)
+        # The final bucket is usually still running, so "ending" would name a
+        # date that has not happened yet.
+        partial = closes > end
+        series.append({
+            'bucket': row['bucket'],
+            'label': row['label'],
+            'label_long': (
+                f'As of {end:%d %b %Y}' if partial
+                else f'{noun} ending {closes:%d %b %Y}'
+            ),
+            'balance': running,
+            'previous': previous,
+            'change': row['net'],
+            # Direction is carried as a word, not inferred from the sign by
+            # each consumer, so the chart, the tooltip and the screen-reader
+            # label cannot disagree about which way a point went.
+            'direction': (
+                'up' if row['net'] > ZERO
+                else 'down' if row['net'] < ZERO
+                else 'flat'
+            ),
+        })
+    return series
 
 
 def dashboard_context(qs, period, start, end, today=None):

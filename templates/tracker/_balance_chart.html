@@ -1,0 +1,110 @@
+{% load money %}
+{% comment %} Columns of total money held, one per bucket.
+
+   Height is the balance itself; colour and the caret above each column say
+   which way it moved since the bucket before. Two questions, two channels --
+   which is why there is no line as well: a line tracing the same tops would be
+   the same fact drawn twice.
+
+   All geometry is computed in tracker/charts.py -- this template only places
+   the numbers it is handed. Fills come from gradients whose stops are CSS
+   custom properties, so the dark theme still supplies its own validated steps
+   and no colour is hard-coded here.
+
+   This chart can cross zero, which none of the others can. When it does, a
+   dashed break-even line is drawn separately from the axis and overdrawn
+   columns hang below it. {% endcomment %}
+
+{% if chart.empty %}
+  <div class="empty-chart">
+    <div>
+      <p style="margin:0 0 .25rem"><strong>Nothing to plot yet.</strong></p>
+      <p class="small" style="margin:0">Add a wallet and a few transactions and your balance will start tracking here.</p>
+    </div>
+  </div>
+{% else %}
+  {% comment %} Colour alone never carries the meaning: each column's caret repeats it
+     as a shape, and the tooltip repeats it again as a signed number. {% endcomment %}
+  <div class="legend" style="margin-bottom:.75rem">
+    <span class="legend-item"><span class="swatch swatch-lg dot-income"></span> Rose</span>
+    <span class="legend-item"><span class="swatch swatch-lg dot-expense"></span> Fell</span>
+    <span class="legend-item"><span class="swatch swatch-lg dot-flat"></span> Unchanged</span>
+    <span class="spacer"></span>
+    <span class="small muted">Bar height is the total money held · active wallets only</span>
+  </div>
+
+  <div class="chart-wrap">
+    <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}"
+         role="img" preserveAspectRatio="xMinYMid meet"
+         aria-label="Total money held at the end of each period, with the direction it moved">
+
+      <defs>
+        {% comment %} Vertical fade per column. The stops are styled by class so each
+           theme's own hue is used -- see the .grad-* rules in app.css. {% endcomment %}
+        <linearGradient id="bal-grad-up" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="grad-up-from"></stop>
+          <stop offset="100%" class="grad-up-to"></stop>
+        </linearGradient>
+        <linearGradient id="bal-grad-down" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="grad-down-from"></stop>
+          <stop offset="100%" class="grad-down-to"></stop>
+        </linearGradient>
+        <linearGradient id="bal-grad-flat" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" class="grad-flat-from"></stop>
+          <stop offset="100%" class="grad-flat-to"></stop>
+        </linearGradient>
+      </defs>
+
+      {# Recessive gridlines behind the marks, plus the value scale. #}
+      {% for tick in chart.ticks %}
+        <line class="chart-grid-line" x1="{{ chart.plot_left }}" y1="{{ tick.y }}"
+              x2="{{ chart.width }}" y2="{{ tick.y }}"></line>
+        <text class="chart-tick" x="{{ chart.plot_left|add:-8 }}" y="{{ tick.y }}"
+              text-anchor="end" dominant-baseline="middle">{{ tick.label }}</text>
+      {% endfor %}
+
+      {% if chart.has_negative %}
+        {% comment %} Break-even, only when a column can fall below it. Distinct from a
+           gridline so zero is findable, quieter than the axis so it does not
+           read as the bottom of the plot. {% endcomment %}
+        <line class="chart-zero-line" x1="{{ chart.plot_left }}" y1="{{ chart.zero_y }}"
+              x2="{{ chart.width }}" y2="{{ chart.zero_y }}"></line>
+      {% endif %}
+
+      <line class="chart-axis-line" x1="{{ chart.plot_left }}" y1="{{ chart.baseline_y }}"
+            x2="{{ chart.width }}" y2="{{ chart.baseline_y }}"></line>
+
+      {% comment %} Hover zones first, so the columns draw over them. One per slot, the
+         full width of the slot, so the pointer never has to find a thin bar. {% endcomment %}
+      {% for point in chart.points %}
+        <rect class="chart-hover-zone" data-chart-hover tabindex="0"
+              x="{{ point.hover_x }}" y="{{ chart.plot_top }}"
+              width="{{ point.hover_width }}" height="{{ chart.plot_height }}"
+              data-label="{{ point.label_long }}"
+              data-value="{{ point.balance_text }}"
+              data-net="{{ point.change_text }}"
+              data-sub="{{ point.balance|idr }}"
+              role="img"
+              aria-label="{{ point.label_long }}: {{ point.balance_text }} held, {{ point.direction_word }} by {{ point.change_text }}"></rect>
+      {% endfor %}
+
+      {% for point in chart.points %}
+        {% if point.bar_visible %}
+          <path class="chart-col chart-col-{{ point.direction }}{% if point.is_latest %} chart-col-latest{% endif %}"
+                d="{{ point.bar_path }}"></path>
+        {% endif %}
+        {% if point.show_caret %}
+          <path class="chart-mark-{{ point.direction }}" d="{{ point.caret_path }}"></path>
+        {% endif %}
+        {% if point.show_value %}
+          <text class="chart-value-label" x="{{ point.cx }}" y="{{ point.value_y }}"
+                text-anchor="middle">{{ point.value_text }}</text>
+        {% endif %}
+        {% if point.show_label %}
+          <text class="chart-label" x="{{ point.label_x }}" y="{{ chart.label_y }}"
+                text-anchor="middle">{{ point.label }}</text>
+        {% endif %}
+      {% endfor %}
+    </svg>
+  </div>
+{% endif %}

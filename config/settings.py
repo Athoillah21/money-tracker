@@ -304,13 +304,26 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 # run fully offline against the last stored rate.
 EXCHANGE_RATE_FETCH_ENABLED = env_bool('DJANGO_FX_FETCH', default=not RUNNING_TESTS)
 
-# Reading a receipt photo with Claude. Optional: with no key the scan button
-# simply is not rendered and every other page behaves exactly as before, which
-# keeps the promise that a fresh clone runs with no environment at all.
+# Reading a receipt photo through an OpenAI-compatible chat API. The endpoint,
+# model and key are all configuration, so the same code runs against DeepSeek,
+# a local server, or any other compatible provider without a code change.
+#
+# Scanning is a *vision* feature, and DeepSeek's public API (api.deepseek.com)
+# is text-only: it rejects image content outright. So a key alone is not enough
+# to switch the feature on -- AI_VISION is the explicit statement that the
+# configured model can actually see. Left off, the Scan button simply is not
+# rendered, exactly as it is not rendered without a key, and every other page
+# behaves as before.
+#
 # Forced off under test, like the rate fetch above, so the suite can never fire
 # a real request -- an accidental one would be slow, flaky, and billed.
-ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '').strip()
-RECEIPT_SCAN_ENABLED = bool(ANTHROPIC_API_KEY) and not RUNNING_TESTS
+AI_API_KEY = os.environ.get('AI_API_KEY', '').strip()
+AI_BASE_URL = os.environ.get('AI_BASE_URL', 'https://api.deepseek.com').strip()
+AI_MODEL = os.environ.get('AI_MODEL', 'deepseek-chat').strip()
+AI_VISION_ENABLED = env_bool('AI_VISION', default=False)
+RECEIPT_SCAN_ENABLED = (
+    bool(AI_API_KEY) and AI_VISION_ENABLED and not RUNNING_TESTS
+)
 
 # Receipt photos are resized in the browser before upload, so a real one
 # arrives at a few hundred KB. This is the backstop against a hand-crafted

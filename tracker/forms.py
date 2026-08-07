@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from .analytics import month_start
 from .models import (
-    COLOR_SLOTS, Budget, Category, Kind, Transaction, Wallet,
+    COLOR_SLOTS, Budget, Category, Kind, Transaction, Transfer, Wallet,
 )
 from .money import format_aud, format_rupiah, parse_aud, parse_rupiah
 
@@ -159,6 +159,15 @@ class StyledFormMixin:
                 )
 
 
+def reject_far_future(value):
+    """A date more than a year out is nearly always a typo in the year field,
+    and it would stretch every chart axis to reach it."""
+    today = timezone.localdate()
+    if value and value > today.replace(year=today.year + 1):
+        raise ValidationError('That date is more than a year away.')
+    return value
+
+
 class TransactionForm(StyledFormMixin, forms.ModelForm):
     amount = AmountField(label='Amount')
 
@@ -204,14 +213,7 @@ class TransactionForm(StyledFormMixin, forms.ModelForm):
         )
 
     def clean_date(self):
-        value = self.cleaned_data['date']
-        # A far-future date is nearly always a typo in the year field, and it
-        # would stretch every chart axis to reach it.
-        if value and value > timezone.localdate().replace(
-            year=timezone.localdate().year + 1
-        ):
-            raise ValidationError('That date is more than a year away.')
-        return value
+        return reject_far_future(self.cleaned_data['date'])
 
 
 class CategoryForm(StyledFormMixin, forms.ModelForm):
@@ -283,6 +285,65 @@ class WalletForm(StyledFormMixin, forms.ModelForm):
 
     def clean_opening_balance(self):
         return self.cleaned_data.get('opening_balance') or Decimal('0')
+
+
+class TransferForm(StyledFormMixin, forms.ModelForm):
+    """Moving money between two wallets.
+
+    Not a transaction: nothing was earned or spent, so this never reaches the
+    income and expense figures. See ``Transfer`` for why that is a separate
+    table rather than a filter.
+    """
+
+    amount = AmountField(label='Amount')
+
+    class Meta:
+        model = Transfer
+        fields = ['date', 'from_wallet', 'to_wallet', 'amount', 'note']
+        widgets = {
+            'date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+            'note': forms.TextInput(
+                attrs={
+                    'placeholder': 'Optional note, e.g. topping up GoPay',
+                    'autocomplete': 'off',
+                },
+            ),
+        }
+        labels = {'from_wallet': 'From wallet', 'to_wallet': 'To wallet'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['date'].initial = timezone.localdate
+
+        # Same rule as TransactionForm: archived wallets are not valid choices
+        # for a new entry -- and transferring *into* one would resurrect a
+        # balance that was deliberately closed off. An existing row keeps the
+        # wallet it already has, so editing cannot silently repoint it.
+        for name in ('from_wallet', 'to_wallet'):
+            wallets = Wallet.objects.active()
+            if self.instance.pk:
+                current = getattr(self.instance, f'{name}_id')
+                wallets = Wallet.objects.filter(
+                    Q(is_archived=False) | Q(pk=current)
+                )
+            self.fields[name].queryset = wallets.order_by(Lower('name'))
+            self.fields[name].empty_label = 'Choose a wallet'
+
+    def clean_date(self):
+        return reject_far_future(self.cleaned_data['date'])
+
+    def clean(self):
+        cleaned = super().clean()
+        source = cleaned.get('from_wallet')
+        destination = cleaned.get('to_wallet')
+        # The database enforces this too. This clause exists to say it in a
+        # sentence rather than as an IntegrityError.
+        if source and destination and source == destination:
+            raise ValidationError(
+                'A transfer needs two different wallets. Pick where the money '
+                'is leaving and where it is landing.'
+            )
+        return cleaned
 
 
 class BudgetForm(StyledFormMixin, forms.ModelForm):
